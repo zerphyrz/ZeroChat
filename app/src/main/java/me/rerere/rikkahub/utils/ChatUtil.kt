@@ -75,9 +75,8 @@ fun navigateToChatPage(
             focusLatestMessageKey = target.focusLatestMessageKey,
         ),
     ) {
-        popUpTo(0) {
-            inclusive = true
-        }
+        // Back from a chat always lands on the chat list.
+        popUpTo<Screen.Home> { inclusive = false }
         launchSingleTop = true
     }
 }

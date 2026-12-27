@@ -25,8 +25,8 @@ class HelperModelGenerationParamsTest {
     }
 
     @Test
-    fun assistantReasoningDefaultsToAuto() {
-        assertEquals(-1, Assistant().thinkingBudget)
+    fun assistantReasoningDefaultsToOff() {
+        assertEquals(0, Assistant().thinkingBudget)
     }
 
     @Test

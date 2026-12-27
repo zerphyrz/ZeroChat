@@ -65,6 +65,17 @@ val appModule = module {
         AILoggingManager()
     }
 
+    single { me.rerere.rikkahub.service.zero.ZeroChatStore(androidContext()) }
+
+    single { me.rerere.rikkahub.service.zero.ReplyWarmup(scope = get<AppScope>(), client = get()) }
+
+    single {
+        me.rerere.rikkahub.service.zero.ZeroMessenger(
+            scope = get<AppScope>(),
+            backend = me.rerere.rikkahub.service.zero.ChatServiceMessengerBackend(get()),
+        )
+    }
+
     single {
         ChatService(
             context = get(),
@@ -80,6 +91,7 @@ val appModule = module {
             workspaceRepository = get(),
             mcpManager = get(),
             platformHttpClient = get(),
+            zeroChatStore = get(),
         )
     }
 

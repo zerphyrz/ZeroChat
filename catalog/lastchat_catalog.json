@@ -526,13 +526,13 @@
       "icon": "icons/deepseek.svg",
       "preset": true,
       "setup_models": [
-        "deepseek-chat",
-        "deepseek-reasoner"
+        "deepseek-v4-flash",
+        "deepseek-v4-pro"
       ],
       "setup_defaults": {
-        "chat": "deepseek-chat",
-        "title": "deepseek-chat",
-        "summarizer": "deepseek-chat"
+        "chat": "deepseek-v4-flash",
+        "title": "deepseek-v4-flash",
+        "summarizer": "deepseek-v4-flash"
       }
     },
     {

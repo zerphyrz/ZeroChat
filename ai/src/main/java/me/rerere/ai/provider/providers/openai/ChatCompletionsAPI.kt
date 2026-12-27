@@ -64,6 +64,7 @@ import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
 private const val TAG = "ChatCompletionsAPI"
+private const val DEEPSEEK_HOST = "api.deepseek.com"
 private const val LEADING_ASSISTANT_COMPATIBILITY_USER_PROMPT =
     "Provider compatibility marker: the conversation begins with the assistant's next message. " +
         "This is not a real user message. Do not answer, quote, or infer user intent from this marker; " +
@@ -98,7 +99,7 @@ class ChatCompletionsAPI(
 
         val encodedRequestBody = json.encodeToString(requestBody)
 
-        PlatformLog.i(TAG, "generateText: $encodedRequestBody")
+        PlatformLog.i(TAG, "generateText: ${encodedRequestBody.length} chars")
 
         withProviderKeyFailover(keyRoulette, providerSetting, TAG) { selectedKey ->
             val response = httpClient.execute(
@@ -197,7 +198,7 @@ class ChatCompletionsAPI(
             proxy = providerSetting.proxy.toPlatformProxy()
         )
 
-        PlatformLog.i(TAG, "streamText: $encodedRequestBody")
+        PlatformLog.i(TAG, "streamText: ${encodedRequestBody.length} chars")
 
         var hasEmittedChunk = false
         val job = launch {
@@ -348,7 +349,8 @@ class ChatCompletionsAPI(
             if (providerSetting.shouldIncludePromptCacheKey(host) && !params.sessionId.isNullOrBlank()) {
                 put("prompt_cache_key", params.sessionId)
             }
-            val processedMessages = if (!isVenice &&
+            // DeepSeek has a real thinking switch, and would take the prefill for something it already said.
+            val processedMessages = if (!isVenice && host != DEEPSEEK_HOST &&
                 params.model.abilities.contains(ModelAbility.REASONING) &&
                 ReasoningLevel.fromBudgetTokens(params.thinkingBudget) == ReasoningLevel.OFF) {
                 // If reasoning is OFF but it's a reasoning model, inject an empty think tag as an assistant prefill
@@ -457,6 +459,12 @@ class ChatCompletionsAPI(
 
                     "ark.cn-beijing.volces.com" -> {
                         // 豆包 (火山)
+                        put("thinking", buildJsonObject {
+                            put("type", if (!level.isEnabled) "disabled" else "enabled")
+                        })
+                    }
+
+                    DEEPSEEK_HOST -> {
                         put("thinking", buildJsonObject {
                             put("type", if (!level.isEnabled) "disabled" else "enabled")
                         })

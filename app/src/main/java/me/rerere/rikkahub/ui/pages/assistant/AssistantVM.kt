@@ -47,7 +47,7 @@ class AssistantVM(
             val settings = settings.value
             val newAssistant = if (assistant.name.isBlank()) {
                 assistant.copy(
-                    name = "Generical",
+                    name = "New contact",
                     avatar = Avatar.Animated.defaultGenerical(),
                     enableTimeAwareness = true,
                     enableGenerativeUi = true,
@@ -61,7 +61,7 @@ class AssistantVM(
 
                         **Additional info:
                         - The UI supports LaTeX rendering
-                        - The user is chatting to you trough an app called LastChat
+                        - The user is chatting to you through an app called ZeroChat
                         - You are an AI/LLM and shouldn't hide this fact
                     """.trimIndent()
                 )

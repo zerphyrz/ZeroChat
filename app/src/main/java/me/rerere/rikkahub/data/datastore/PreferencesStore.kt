@@ -217,7 +217,7 @@ class SettingsStore(
                     assistants = decodePreferenceList<Assistant>(preferences[ASSISTANTS]) ?: emptyList(),
                     recentlyUsedAssistants = decodePreferenceList(preferences[RECENTLY_USED_ASSISTANTS])
                         ?: emptyList(),
-                    dynamicColor = preferences[DYNAMIC_COLOR] != false,
+                    dynamicColor = preferences[DYNAMIC_COLOR] == true,
                     themeId = preferences[THEME_ID] ?: PresetThemes[0].id,
                     developerMode = preferences[DEVELOPER_MODE] == true,
                     enableRagLogging = preferences[ENABLE_RAG_LOGGING] == true,

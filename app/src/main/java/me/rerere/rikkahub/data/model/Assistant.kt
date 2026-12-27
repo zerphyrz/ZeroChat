@@ -83,7 +83,7 @@ data class Assistant(
     val regexes: List<AssistantRegex> = emptyList(),
     val alternateGreetings: List<String> = emptyList(),
     val cycleIntrosOnNewChat: Boolean = false,
-    val thinkingBudget: Int? = -1,
+    val thinkingBudget: Int? = 0, // Off: thinking makes every reply wait; it can be turned on per contact
     val maxTokens: Int? = null,
     val customHeaders: List<CustomHeader> = emptyList(),
     val customBodies: List<CustomBody> = emptyList(),

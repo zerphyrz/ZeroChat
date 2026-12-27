@@ -157,7 +157,7 @@ fun OnboardingPage(vm: OnboardingVM = koinViewModel()) {
     var roleModels by remember { mutableStateOf(SetupRoleModels()) }
 
     fun finishToChat() {
-        navController.navigate(Screen.Chat(Uuid.random().toString())) {
+        navController.navigate(Screen.Home) {
             popUpTo(0) { inclusive = true }
         }
     }

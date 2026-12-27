@@ -375,6 +375,13 @@ class ConversationRepository(
             }
     }
 
+    /** Every conversation without its messages, for lists. */
+    fun getConversationHeads(): Flow<List<Conversation>> =
+        conversationDAO.getAllLight().map { list -> list.map(::conversationSummaryToConversation) }
+
+    suspend fun findConversations(text: String, limit: Int = 20): List<Conversation> =
+        conversationDAO.findConversationIds(text, limit).mapNotNull { getConversationById(Uuid.parse(it)) }
+
     suspend fun hasSuccessfulAssistantReply(): Boolean = withContext(Dispatchers.IO) {
         conversationDAO.hasUserAssistantConversation()
     }

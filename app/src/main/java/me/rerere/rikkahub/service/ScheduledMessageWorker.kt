@@ -32,6 +32,7 @@ class ScheduledMessageWorker(
     private val settingsStore: SettingsStore by inject()
     private val conversationRepository: ConversationRepository by inject()
     private val memoryRepository: MemoryRepository by inject()
+    private val zeroChatStore: me.rerere.rikkahub.service.zero.ZeroChatStore by inject()
     private val providerManager: me.rerere.ai.provider.ProviderManager by inject()
 
     override suspend fun doWork(): Result {
@@ -123,7 +124,7 @@ class ScheduledMessageWorker(
             val content = try {
                 val result = providerHandler.generateText(
                     providerSetting = provider,
-                    messages = listOf(UIMessage.user(prompt)),
+                    messages = listOfNotNull(zeroChatStore.coreInstructions()?.let(UIMessage::system), UIMessage.user(prompt)),
                     params = TextGenerationParams(
                         model = model,
                         temperature = 0.7f,
@@ -141,7 +142,7 @@ class ScheduledMessageWorker(
                 return Result.retry()
             }
 
-            if (!sendNotification(assistant.name, content, conversationId)) {
+            if (!sendNotification(assistant.id, assistant.name, content, conversationId)) {
                 if (runAttemptCount + 1 < ScheduledMessageWorkSpec.MAX_NOTIFICATION_PERMISSION_RETRIES) {
                     me.rerere.common.android.Logging.log(
                         TAG,
@@ -163,7 +164,7 @@ class ScheduledMessageWorker(
         }
     }
 
-    private fun sendNotification(title: String, content: String, conversationId: Uuid): Boolean {
+    private fun sendNotification(assistantId: Uuid, title: String, content: String, conversationId: Uuid): Boolean {
         val notificationManager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
         val channelId = "assistant_scheduled"
         val channel = android.app.NotificationChannel(
@@ -175,7 +176,8 @@ class ScheduledMessageWorker(
 
         val intent = Intent(applicationContext, RouteActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra("conversationId", conversationId.toString())
+            // A locked chat opens from the chat list, behind the screen lock.
+            if (!zeroChatStore.isLocked(assistantId)) putExtra("conversationId", conversationId.toString())
         }
         val pendingIntent = PendingIntent.getActivity(
             applicationContext,
@@ -184,11 +186,14 @@ class ScheduledMessageWorker(
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
+        val locked = zeroChatStore.isLocked(assistantId)
+        val shown = if (locked) "New message" else content
         val notification = androidx.core.app.NotificationCompat.Builder(applicationContext, channelId)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(content)
-            .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(content))
+            .setContentTitle(if (locked) zeroChatStore.state.value.appName else title)
+            .setContentText(shown)
+            .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(shown))
+            .setSilent(zeroChatStore.isMuted(assistantId))
             .setPriority(androidx.core.app.NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)

@@ -143,6 +143,25 @@ class OpenAIReasoningRequestTest {
     }
 
     @Test
+    fun officialDeepSeekUsesItsThinkingSwitchWithoutAnAssistantPrefill() {
+        for ((budget, type) in listOf(0 to "disabled", -1 to "enabled")) {
+            val body = chatCompletionsBody(
+                messages = messages,
+                model = deepSeekReasoningModel,
+                providerSetting = providerSetting.copy(baseUrl = "https://api.deepseek.com"),
+                thinkingBudget = budget,
+            )
+
+            assertEquals(type, body["thinking"]?.jsonObject?.get("type")?.jsonPrimitive?.contentOrNull)
+            assertNull(body["chat_template_kwargs"])
+            assertEquals(
+                listOf("user"),
+                body["messages"]?.jsonArray?.map { it.jsonObject["role"]?.jsonPrimitive?.contentOrNull },
+            )
+        }
+    }
+
+    @Test
     fun responseApiOmitsReasoningPayloadWhenReasoningIsOff() {
         val body = responseApiBody(thinkingBudget = 0)
 

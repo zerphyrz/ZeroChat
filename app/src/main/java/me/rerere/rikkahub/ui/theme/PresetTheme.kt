@@ -8,6 +8,7 @@ import me.rerere.rikkahub.ui.theme.presets.OceanThemePreset
 import me.rerere.rikkahub.ui.theme.presets.SakuraThemePreset
 import me.rerere.rikkahub.ui.theme.presets.SeafoamMintThemePreset
 import me.rerere.rikkahub.ui.theme.presets.SpringThemePreset
+import me.rerere.rikkahub.ui.theme.presets.ZeroThemePreset
 
 const val SeafoamMintThemeId = "seafoam_mint"
 
@@ -26,6 +27,7 @@ data class PresetTheme(
 
 val PresetThemes by lazy {
     listOf(
+        ZeroThemePreset,
         SeafoamMintThemePreset,
         OceanThemePreset,
         SakuraThemePreset,

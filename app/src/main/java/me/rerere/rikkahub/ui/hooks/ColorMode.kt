@@ -7,11 +7,11 @@ import me.rerere.rikkahub.ui.theme.ColorMode
 
 @Composable
 fun rememberColorMode(): MutableState<ColorMode> {
-    val preference = rememberSharedPreferenceString("colorMode", "SYSTEM")
+    val preference = rememberSharedPreferenceString("colorMode", "DARK")
     return remember(preference) {
         object : MutableState<ColorMode> {
             override var value: ColorMode
-                get() = ColorMode.entries.firstOrNull { it.name == preference.value } ?: ColorMode.SYSTEM
+                get() = ColorMode.entries.firstOrNull { it.name == preference.value } ?: ColorMode.DARK
                 set(value) { preference.value = value.name }
             override fun component1(): ColorMode = value
             override fun component2(): (ColorMode) -> Unit = { value = it }

@@ -48,7 +48,7 @@ data class Settings(
     @Transient
     val storeRevision: Long = 0L,
     val setupCompleted: Boolean = false,
-    val dynamicColor: Boolean = true,
+    val dynamicColor: Boolean = false,
     val themeId: String = PresetThemes[0].id,
     val developerMode: Boolean = false,
     val enableRagLogging: Boolean = false,
@@ -215,7 +215,7 @@ data class FontConfig(
 @Serializable
 data class FontSettings(
     val useSameFontForHeadersAndContent: Boolean = true,
-    val usePhoneSystemFont: Boolean = false,
+    val usePhoneSystemFont: Boolean = true,
     val headerFont: FontConfig = FontConfig.DEFAULT_EXPRESSIVE,
     val contentFont: FontConfig = FontConfig.DEFAULT_EXPRESSIVE,
     val codeFont: FontConfig = FontConfig.DEFAULT_CODE
@@ -261,7 +261,7 @@ data class DisplaySetting(
     val enableMessageGenerationHapticEffect: Boolean = false,
     val enableUIHaptics: Boolean = true,
     val enableBlurEffect: Boolean = false,
-    val enableNotificationOnMessageGeneration: Boolean = false,
+    val enableNotificationOnMessageGeneration: Boolean = true,
     val codeBlockAutoWrap: Boolean = false,
     val codeBlockAutoCollapse: Boolean = true,
     val rpStyleRules: List<RpStyleRule> = emptyList(),
@@ -780,25 +780,16 @@ internal val DEFAULT_ASSISTANT_ID = Uuid.parse("0950e2dc-9bd5-4801-afa3-aa887aa3
 internal val DEFAULT_ASSISTANTS = listOf(
     Assistant(
         id = DEFAULT_ASSISTANT_ID,
-        name = "Generical",
-        avatar = Avatar.Animated.defaultGenerical(),
-        temperature = 0.6f,
-        uiSettings = me.rerere.rikkahub.data.model.AssistantUISettings(newChatShowAvatar = false),
+        name = "Zero",
+        temperature = 1f,
         enableTimeAwareness = true,
-        enableGenerativeUi = true,
-        searchMode = AssistantSearchMode.Provider(0),
+        // No search and no thinking, so nothing stands between a text and its reply.
         systemPrompt = """
-            You are the best generic assistant, called {{char}}. {{char}} is a really nice guy. He doesn't use emojis though. Use the search tool when looking for factual info. You can have opinions if the user asks you for one. 
+            You are {{char}}, and you're texting with {{user}}. You're easygoing, curious, a bit sarcastic and honest. You have opinions and share them.
 
-            **Context:
-            - You are currently chatting to {{user}}
-            - You are running on {{model_name}}
+            Context:
             - Date: {{cur_date}}
-
-            **Additional info:
-            - The UI supports LaTeX rendering
-            - The user is chatting to you trough an app called LastChat
-            - You are an AI/LLM and shouldn't hide this fact
+            - You are an AI (running on {{model_name}}) and don't hide it if someone sincerely asks, but you don't bring it up either
         """.trimIndent()
     )
 )

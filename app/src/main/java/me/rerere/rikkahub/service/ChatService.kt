@@ -674,6 +674,7 @@ class ChatService(
     private val workspaceRepository: WorkspaceRepository,
     val mcpManager: McpManager,
     private val platformHttpClient: PlatformHttpClient,
+    private val zeroChatStore: me.rerere.rikkahub.service.zero.ZeroChatStore,
 ) {
     // 存储每个对话的状态
     private val conversationsLock = Any()
@@ -1648,7 +1649,7 @@ class ChatService(
         runCatching {
             var conversation = normalizeConversation(getConversationFlow(conversationId).value)
             val conversationContext = settings.resolveConversationContext(conversation)
-            val assistant = conversationContext.assistant
+            val assistant = zeroChatStore.decorate(conversationContext.assistant)
             val model = conversationContext.chatModel ?: return
 
             // reset suggestions
@@ -1897,7 +1898,9 @@ class ChatService(
                                     syncAttachments = false,
                                 )
                             ) {
-                                lastStreamingPersistMs = nowMs
+                                // Saving blocks the stream, so in long chats keep it to about a tenth of the time.
+                                val savedAt = System.currentTimeMillis()
+                                lastStreamingPersistMs = savedAt + (savedAt - nowMs) * 9
                             }
                         }
                     }
@@ -2669,17 +2672,24 @@ class ChatService(
     // 发送生成完成通知
     private fun sendGenerationDoneNotification(conversationId: Uuid) {
         val conversation = getConversationFlow(conversationId).value
-        val contentPreview = conversation.currentMessages.lastOrNull()?.toContentText()?.take(50).orEmpty()
+        if (zeroChatStore.isMuted(conversation.assistantId)) return
+        val contact = settingsStore.settingsFlow.value.getAssistantById(conversation.assistantId)
+        // A locked chat gives nothing away, and tapping it lands on the chat list instead of inside the chat.
+        val locked = zeroChatStore.isLocked(conversation.assistantId)
+        val contentPreview = if (locked) "New message" else me.rerere.rikkahub.service.zero
+            .splitIntoBubbles(conversation.currentMessages.lastOrNull()?.toContentText().orEmpty())
+            .joinToString("\n") { me.rerere.rikkahub.service.zero.parseBubble(it).body }
         val notification =
             NotificationCompat.Builder(context, CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID)
-                .setContentTitle(context.getString(R.string.notification_chat_done_title))
-                .setContentText(contentPreview)
+                .setContentTitle(contact?.name?.ifBlank { null }?.takeUnless { locked } ?: zeroChatStore.state.value.appName)
+                .setContentText(contentPreview.lineSequence().lastOrNull())
+                .setStyle(NotificationCompat.BigTextStyle().bigText(contentPreview))
                 .setSmallIcon(R.drawable.ic_notification)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setAutoCancel(true)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setContentIntent(getPendingIntent(context, conversationId))
+                .setContentIntent(getPendingIntent(context, conversationId.takeUnless { locked }))
 
         if (ActivityCompat.checkSelfPermission(
                 context,
@@ -2688,13 +2698,14 @@ class ChatService(
         ) {
             return
         }
-        NotificationManagerCompat.from(context).notify(1, notification.build())
+        // One notification per contact, like any messenger.
+        NotificationManagerCompat.from(context).notify(conversation.assistantId.hashCode(), notification.build())
     }
 
-    private fun getPendingIntent(context: Context, conversationId: Uuid): PendingIntent {
+    private fun getPendingIntent(context: Context, conversationId: Uuid?): PendingIntent {
         val intent = Intent(context, RouteActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra("conversationId", conversationId.toString())
+            if (conversationId != null) putExtra("conversationId", conversationId.toString())
         }
         return PendingIntent.getActivity(
             context,

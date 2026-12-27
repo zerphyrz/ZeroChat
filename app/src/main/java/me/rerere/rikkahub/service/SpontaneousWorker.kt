@@ -55,6 +55,7 @@ class SpontaneousWorker(
     private val conversationRepository: ConversationRepository by inject()
     private val memoryRepository: MemoryRepository by inject()
     private val providerManager: me.rerere.ai.provider.ProviderManager by inject()
+    private val zeroChatStore: me.rerere.rikkahub.service.zero.ZeroChatStore by inject()
     private val spontaneousStateStore: SpontaneousMessagingStateStore by inject()
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
@@ -181,7 +182,7 @@ class SpontaneousWorker(
         val responseText = runCatching {
             providerHandler.generateText(
                 providerSetting = provider,
-                messages = listOf(UIMessage.user(prompt)),
+                messages = listOfNotNull(zeroChatStore.coreInstructions()?.let(UIMessage::system), UIMessage.user(prompt)),
                 params = TextGenerationParams(
                     model = model,
                     temperature = assistant.temperature ?: 0.7f,
@@ -467,11 +468,14 @@ class SpontaneousWorker(
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
+        val locked = zeroChatStore.isLocked(assistantId)
+        val shown = if (locked) "New message" else content
         val notification = NotificationCompat.Builder(applicationContext, SPONTANEOUS_NOTIFICATION_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
-            .setContentText(content)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(content))
+            .setContentTitle(if (locked) zeroChatStore.state.value.appName else title)
+            .setContentText(shown)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(shown))
+            .setSilent(zeroChatStore.isMuted(assistantId))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)

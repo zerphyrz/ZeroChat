@@ -1,0 +1,236 @@
+package me.rerere.rikkahub.ui.pages.zero
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.speech.RecognizerIntent
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.core.content.FileProvider
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.NavHostController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.Screen
+import me.rerere.rikkahub.navigation.ChatRouteTarget
+import me.rerere.rikkahub.service.ChatPersistenceMode
+import me.rerere.rikkahub.ui.components.ai.prepareImportedPickerFiles
+import me.rerere.rikkahub.ui.components.ui.ToastType
+import me.rerere.rikkahub.ui.context.LocalNavController
+import me.rerere.rikkahub.ui.context.LocalToaster
+import me.rerere.rikkahub.ui.pages.chat.decodeChatRouteText
+import me.rerere.rikkahub.utils.navigateToChatPage
+import me.rerere.rikkahub.utils.openAttachmentUri
+import me.rerere.rikkahub.utils.writeClipboardText
+import org.koin.androidx.compose.koinViewModel
+import org.koin.core.parameter.parametersOf
+import java.io.File
+import kotlin.uuid.Uuid
+
+private enum class ChatDialog { DISAPPEARING, THEME, CLEAR, DELETE_CHAT }
+
+internal val DISAPPEARING = listOf(
+    Choice(0L, "Off"), Choice(86_400L, "24 hours"), Choice(604_800L, "7 days"), Choice(7_776_000L, "90 days"),
+)
+
+@Composable
+fun ZeroChatPage(target: ChatRouteTarget) {
+    val nav = LocalNavController.current
+    val context = LocalContext.current
+    val toaster = LocalToaster.current
+    val scope = rememberCoroutineScope()
+    val vm = koinViewModel<ZeroChatVM>(key = target.id) { parametersOf(target.id) }
+    val state by vm.state.collectAsStateWithLifecycle()
+    var text by rememberSaveable(target.id, stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(vm.draft, TextRange(vm.draft.length)))
+    }
+    var dialog by remember { mutableStateOf<ChatDialog?>(null) }
+    var deleting by remember { mutableStateOf<List<ChatBubble>>(emptyList()) }
+
+    fun import(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { context.prepareImportedPickerFiles(uris, isWorkspaceEnabled = false) } }
+                .onSuccess { files ->
+                    vm.attachments += files.imageUris.map { UIMessagePart.Image(it.toString()) } + files.documents
+                    val refused = files.unsupportedFileNames + files.failedFileNames
+                    if (refused.isNotEmpty()) toaster.show("Couldn't add ${refused.joinToString()}", ToastType.Warning)
+                }
+                .onFailure { toaster.show("Couldn't add that file", ToastType.Error) }
+        }
+    }
+
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { import(it) }
+    val documents = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { import(it) }
+    val camera = rememberCamera { import(listOf(it)) }
+    val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { heard ->
+            val joined = (text.text.trimEnd() + " " + heard).trim()
+            text = TextFieldValue(joined, TextRange(joined.length))
+        }
+    }
+
+    // Shared text and files arrive with the route, once.
+    LaunchedEffect(target) {
+        target.persistenceMode?.let(ChatPersistenceMode::fromRouteValue)?.let(vm::ensureMode)
+        if (vm.consumedTarget == target) return@LaunchedEffect
+        vm.consumedTarget = target
+        decodeChatRouteText(target.text).takeIf { it.isNotBlank() }?.let { text = TextFieldValue(it, TextRange(it.length)) }
+        import(target.files.map { it.toUri() })
+    }
+    LaunchedEffect(vm) { vm.errors.collect { toaster.show(it.message ?: "Something went wrong", ToastType.Error) } }
+    val latestText by rememberUpdatedState(text.text)
+    DisposableEffect(vm) { onDispose { vm.saveDraft(latestText) } }
+    val lifecycle = LocalLifecycleOwner.current
+    LaunchedEffect(vm, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { vm.state.collect { vm.markRead(it) } }
+    }
+
+    val actions = remember(vm, nav) {
+        object : ZeroChatActions {
+            override fun back() = nav.backToHome()
+            override fun call(video: Boolean) {
+                toaster.show(if (video) "Video calls aren't available yet" else "Voice calls aren't available yet")
+            }
+
+            override fun openContact() {
+                vm.state.value.contactId?.let { nav.navigate(Screen.AssistantDetail(it.toString())) }
+            }
+
+            override fun newChat() = navigateToChatPage(nav, Uuid.random())
+            override fun openMedia() = nav.navigate(Screen.ZeroMedia(target.id))
+            override fun openCoreInstructions() = nav.navigate(Screen.ZeroCoreInstructions)
+            override fun openPastChats() {
+                vm.state.value.contactId?.let { nav.navigate(Screen.ZeroPastChats(it.toString())) }
+            }
+
+            override fun toggleMute() = vm.toggleMute()
+            override fun chooseDisappearing() { dialog = ChatDialog.DISAPPEARING }
+            override fun chooseTheme() { dialog = ChatDialog.THEME }
+            override fun toggleTexting() = vm.toggleTexting()
+            override fun toggleThinking() = vm.toggleThinking()
+            override fun stop() = vm.stop()
+            override fun clear() { dialog = ChatDialog.CLEAR }
+            override fun deleteChat() { dialog = ChatDialog.DELETE_CHAT }
+            override fun retry() = vm.retry()
+            override fun answer(approval: BubbleApproval, approved: Boolean) = vm.answer(approval, approved)
+            override fun open(file: BubbleFile) { context.openAttachmentUri(file.url.toUri(), file.mime) }
+
+            override fun send(text: String, replyTo: ChatBubble?, editing: ChatBubble?) {
+                if (editing != null) {
+                    vm.edit(editing, text)
+                } else {
+                    vm.send(text, vm.attachments, replyTo)
+                    vm.attachments = emptyList()
+                }
+                setText(TextFieldValue(""))
+                vm.saveDraft("")
+            }
+
+            private fun setText(value: TextFieldValue) { text = value }
+            override fun typing() = vm.typing()
+
+            override fun dictate() {
+                try {
+                    speech.launch(
+                        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    )
+                } catch (_: ActivityNotFoundException) {
+                    toaster.show("This phone has no voice typing app", ToastType.Warning)
+                }
+            }
+
+            override fun pickImages() =
+                gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+
+            override fun takePhoto() = camera()
+            override fun pickFiles() = documents.launch("*/*")
+            override fun removeAttachment(part: UIMessagePart) { vm.attachments -= part }
+            override fun star(bubbles: List<ChatBubble>) = vm.star(bubbles)
+            override fun pin(bubble: ChatBubble) = vm.pin(bubble)
+            override fun delete(bubbles: List<ChatBubble>) { deleting = bubbles }
+            override fun copy(bubbles: List<ChatBubble>) {
+                context.writeClipboardText(bubbles.joinToString("\n") { it.summary })
+                toaster.show(if (bubbles.size == 1) "Message copied" else "${bubbles.size} messages copied")
+            }
+
+            override fun share(bubbles: List<ChatBubble>) = context.shareText(bubbles.joinToString("\n") { it.summary })
+            override fun regenerate(bubble: ChatBubble) = vm.regenerate(bubble)
+            override fun canEdit(bubble: ChatBubble) = vm.canEdit(bubble)
+        }
+    }
+
+    // Opened straight from a notification there is no list underneath yet.
+    BackHandler(nav.previousBackStackEntry == null) { nav.backToHome() }
+    ZeroChatScreen(state, text, { text = it }, vm.attachments, actions, searchQuery = target.searchQuery)
+
+    when (dialog) {
+        ChatDialog.DISAPPEARING -> ChoiceDialog(
+            "Disappearing messages",
+            "Messages in this chat older than this are deleted when you open it.",
+            DISAPPEARING, state.disappearingSeconds, { dialog = null }, vm::setDisappearing,
+        )
+
+        ChatDialog.THEME -> ChoiceDialog(
+            "Chat theme", null,
+            BUBBLE_THEMES.mapIndexed { index, theme -> Choice(index, theme.name, theme.dark) },
+            state.theme, { dialog = null }, vm::setTheme,
+        )
+
+        ChatDialog.CLEAR -> ConfirmDialog(
+            "Clear this chat?", "All messages in this chat will be deleted.", "Clear chat",
+            onDismiss = { dialog = null }, onConfirm = vm::clear,
+        )
+
+        ChatDialog.DELETE_CHAT -> ConfirmDialog(
+            "Delete this chat?", "The chat will be removed. ${state.name} stays in your contacts.", "Delete chat",
+            onDismiss = { dialog = null },
+            onConfirm = { vm.deleteChat(); nav.backToHome() },
+        )
+
+        null -> Unit
+    }
+    if (deleting.isNotEmpty()) {
+        val bubbles = deleting
+        ConfirmDialog(
+            if (bubbles.size == 1) "Delete message?" else "Delete ${bubbles.size} messages?", null, "Delete",
+            onDismiss = { deleting = emptyList() }, onConfirm = { vm.delete(bubbles) },
+        )
+    }
+}
+
+/** Returns to the chat list, creating it when the chat was opened from a notification. */
+internal fun NavHostController.backToHome() {
+    if (!popBackStack<Screen.Home>(inclusive = false)) {
+        navigate(Screen.Home) { popUpTo(0) { inclusive = true } }
+    }
+}
+
+internal fun Context.shareable(file: File): Uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+
+internal fun Context.shareText(text: String) = startActivity(
+    Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)
+)

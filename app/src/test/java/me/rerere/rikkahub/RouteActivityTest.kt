@@ -263,7 +263,7 @@ class RouteActivityTest {
             spontaneousTarget = spontaneousTarget,
         )
 
-        assertEquals(spontaneousTarget.conversationId.toString(), screen.id)
-        assertEquals(ChatPersistenceMode.PERSIST_ON_REPLY.routeValue, screen.persistenceMode)
+        assertEquals(spontaneousTarget.conversationId.toString(), (screen as Screen.Chat).id)
+        assertEquals(ChatPersistenceMode.PERSIST_ON_REPLY.routeValue, (screen as Screen.Chat).persistenceMode)
     }
 }

@@ -1,0 +1,407 @@
+package me.rerere.rikkahub.ui.pages.zero
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Reply
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
+import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
+import me.rerere.rikkahub.ui.components.richtext.ZoomableAsyncImage
+import me.rerere.rikkahub.ui.hooks.HapticPattern
+import java.time.LocalDate
+import kotlin.math.roundToInt
+
+internal sealed interface ChatRow {
+    val key: String
+
+    data class Message(val bubble: ChatBubble, val first: Boolean) : ChatRow {
+        override val key get() = bubble.key
+    }
+
+    data class Day(val date: LocalDate) : ChatRow {
+        override val key get() = "day:$date"
+    }
+}
+
+/** Newest first, ready for a reversed list. */
+internal fun chatRows(bubbles: List<ChatBubble>): List<ChatRow> = buildList {
+    var previous: ChatBubble? = null
+    val days = mutableSetOf<LocalDate>()
+    for (bubble in bubbles) {
+        val day = bubble.day()
+        val newDay = days.add(day)
+        if (newDay) add(ChatRow.Day(day))
+        add(ChatRow.Message(bubble, first = newDay || previous?.mine != bubble.mine))
+        previous = bubble
+    }
+}.asReversed()
+
+@Composable
+internal fun ChatList(
+    state: ZeroChatUiState,
+    rows: List<ChatRow>,
+    listState: LazyListState,
+    selected: Set<String>,
+    highlighted: String?,
+    actions: ZeroChatActions,
+    onSelect: (ChatBubble) -> Unit,
+    onReply: (ChatBubble) -> Unit,
+    onQuote: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        state = listState,
+        reverseLayout = true,
+        contentPadding = PaddingValues(top = 8.dp, bottom = 6.dp),
+        modifier = modifier.fillMaxSize().tinyScrollbar(listState),
+    ) {
+        if (state.unanswered) {
+            item(key = "unanswered") {
+                Box(Modifier.fillMaxWidth().padding(top = 11.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+                    Chip("No reply. Tap to try again", onClick = actions::retry)
+                }
+            }
+        }
+        items(rows, key = { it.key }, contentType = { it::class }) { row ->
+            when (row) {
+                is ChatRow.Day -> Box(
+                    Modifier.fillMaxWidth().padding(top = 11.dp), contentAlignment = Alignment.Center,
+                ) { Chip(dayLabel(row.date)) }
+
+                is ChatRow.Message -> MessageRow(
+                    state, row, row.key in selected, selected.isNotEmpty(), row.key == highlighted,
+                    actions, onSelect, onReply, onQuote,
+                    Modifier.animateItem(fadeInSpec = tween(140), fadeOutSpec = tween(100)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String, onClick: (() -> Unit)? = null) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(zero.menu)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 11.dp, vertical = 6.dp)
+    ) { ZText(text, 12.5.sp, color = zero.secondary) }
+}
+
+/** The barely visible sliver on the right edge that fades out when scrolling stops. */
+@Composable
+private fun Modifier.tinyScrollbar(state: LazyListState): Modifier {
+    val alpha by animateFloatAsState(
+        targetValue = if (state.isScrollInProgress) 1f else 0f,
+        animationSpec = if (state.isScrollInProgress) tween(80) else tween(450, delayMillis = 900),
+        label = "scrollbar",
+    )
+    val color = zero.text.copy(alpha = 0.25f)
+    return drawWithContent {
+        drawContent()
+        val info = state.layoutInfo
+        val visible = info.visibleItemsInfo
+        if (alpha == 0f || visible.isEmpty() || info.totalItemsCount <= visible.size) return@drawWithContent
+        val average = visible.sumOf { it.size }.toFloat() / visible.size
+        val total = (average * info.totalItemsCount).coerceAtLeast(size.height)
+        val height = (size.height * size.height / total).coerceAtLeast(8.dp.toPx())
+        val scrolled = state.firstVisibleItemIndex * average + state.firstVisibleItemScrollOffset
+        val fraction = (scrolled / (total - size.height).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val width = 4.dp.toPx()
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(size.width - width, (size.height - height) * (1f - fraction)),
+            size = Size(width, height),
+            cornerRadius = CornerRadius(width / 2),
+            alpha = alpha,
+        )
+    }
+}
+
+@Composable
+private fun MessageRow(
+    state: ZeroChatUiState,
+    row: ChatRow.Message,
+    selected: Boolean,
+    selecting: Boolean,
+    highlighted: Boolean,
+    actions: ZeroChatActions,
+    onSelect: (ChatBubble) -> Unit,
+    onReply: (ChatBubble) -> Unit,
+    onQuote: (String) -> Unit,
+    modifier: Modifier,
+) {
+    val bubble = row.bubble
+    val haptics = zeroHaptics()
+    val scope = rememberCoroutineScope()
+    val offset = remember { Animatable(0f) }
+    var drag by remember { mutableFloatStateOf(0f) }
+    val reply by rememberUpdatedState(onReply)
+    val flash by animateFloatAsState(if (selected || highlighted) 1f else 0f, tween(250), label = "highlight")
+    val accent = zero.accent
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .padding(top = if (row.first) 11.dp else 2.7.dp)
+            .drawWithContent {
+                drawContent()
+                if (flash > 0f) drawRect(accent, alpha = 0.22f * flash)
+            }
+            .pointerInput(bubble.key, selecting) {
+                if (selecting || bubble.messageId == null) return@pointerInput
+                val trigger = 56.dp.toPx()
+                fun settle() {
+                    if (drag >= trigger) reply(bubble)
+                    drag = 0f
+                    scope.launch { offset.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = 500f)) }
+                }
+                detectHorizontalDragGestures(
+                    onDragEnd = ::settle,
+                    onDragCancel = { drag = 0f; settle() },
+                ) { change, amount ->
+                    val before = drag
+                    drag = (drag + amount).coerceIn(0f, trigger * 1.5f)
+                    if (drag > 0f) change.consume()
+                    if (before < trigger && drag >= trigger) haptics.perform(HapticPattern.Tick)
+                    scope.launch { offset.snapTo(drag.coerceAtMost(trigger * 1.15f)) }
+                }
+            }
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onLongClick = { if (bubble.messageId != null) { haptics.perform(HapticPattern.Pop); onSelect(bubble) } },
+                onClick = { if (selecting && bubble.messageId != null) onSelect(bubble) },
+            ),
+    ) {
+        if (offset.value > 1f) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 10.dp)
+                    .alpha((offset.value / 120f).coerceIn(0f, 1f))
+                    .size(30.dp)
+                    .background(zero.jump, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.AutoMirrored.Rounded.Reply, null, tint = zero.text, modifier = Modifier.size(18.dp)) }
+        }
+        Bubble(
+            state, bubble, row.first, selecting, actions, onSelect, onQuote,
+            Modifier
+                .align(if (bubble.mine) Alignment.CenterEnd else Alignment.CenterStart)
+                .offset { IntOffset(offset.value.roundToInt(), 0) },
+        )
+    }
+}
+
+@Composable
+private fun Bubble(
+    state: ZeroChatUiState,
+    bubble: ChatBubble,
+    first: Boolean,
+    selecting: Boolean,
+    actions: ZeroChatActions,
+    onSelect: (ChatBubble) -> Unit,
+    onQuote: (String) -> Unit,
+    modifier: Modifier,
+) {
+    val context = LocalContext.current
+    val mine = bubble.mine
+    val (fill, quoteFill) = if (mine) outgoingColors(state.theme) else zero.incoming to zero.incomingQuote
+    val time = remember(bubble.time) { clockTime(context, bubble.time) }
+    val metaColor = if (mine) zero.outMeta else zero.secondary
+    val pinned = state.pinnedKey == bubble.key
+    val starred = bubble.key in state.starred
+    val meta = @Composable { BubbleMeta(time, bubble.delivery, pinned, starred, metaColor) }
+
+    // The 10dp outer margin plus the tail gutter puts the body 17dp from the edge.
+    Column(
+        modifier
+            .padding(start = if (mine) 60.dp else 10.dp, end = if (mine) 10.dp else 60.dp)
+            .widthIn(max = 322.dp)
+            .clip(BubbleShape(mine, first))
+            .background(fill)
+            .padding(start = if (mine) 0.dp else TAIL_WIDTH, end = if (mine) TAIL_WIDTH else 0.dp),
+    ) {
+        val image = bubble.image
+        if (image != null) ImageContent(bubble, image, first, time, pinned, starred, selecting, onSelect)
+        bubble.file?.let { FileContent(it, selecting, { onSelect(bubble) }, { actions.open(it) }) }
+        bubble.approval?.let { ApprovalContent(it, actions) }
+
+        val body = bubble.text
+        when {
+            image != null && body.isEmpty() -> Unit
+            body.isEmpty() -> Box(Modifier.align(Alignment.End).padding(end = 12.dp, bottom = 5.dp)) { meta() }
+            !mine && needsMarkdown(body) -> {
+                bubble.quote?.let { QuoteOf(it, quoteFill, selecting, onQuote, Modifier.padding(3.dp)) }
+                Column(Modifier.padding(start = 11.5.dp, end = 12.dp, top = 7.dp, bottom = 5.dp)) {
+                    MarkdownBlock(body, style = zeroStyle(16.sp, zero.text).copy(lineHeight = 21.5.sp))
+                    Box(Modifier.align(Alignment.End)) { meta() }
+                }
+            }
+
+            else -> {
+                val link = if (zero.accent.green > 0.7f) Color(0xFF53BDEB) else Color(0xFF027EB5)
+                val text = remember(body, link) { formatMessage(body, link) }
+                val quote = bubble.quote
+                BubbleText(
+                    text = text,
+                    color = zero.text,
+                    quote = if (quote != null) {
+                        { QuoteOf(quote, quoteFill, selecting, onQuote) }
+                    } else null,
+                    meta = meta,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuoteOf(
+    quote: BubbleQuote, fill: Color, selecting: Boolean, onQuote: (String) -> Unit, modifier: Modifier = Modifier,
+) {
+    val target = quote.targetKey
+    QuoteBlock(
+        quote.author, quote.text, quote.mine, fill,
+        modifier.then(if (target != null && !selecting) Modifier.clickable { onQuote(target) } else Modifier),
+    )
+}
+
+@Composable
+private fun ImageContent(
+    bubble: ChatBubble, image: String, first: Boolean, time: String, pinned: Boolean, starred: Boolean,
+    selecting: Boolean, onSelect: (ChatBubble) -> Unit,
+) {
+    var ratio by remember(image) { mutableStateOf(1f) }
+    Box {
+        val modifier = Modifier.width(252.dp).aspectRatio(ratio)
+        val description = bubble.text.ifBlank { "Photo" }
+        if (selecting) {
+            AsyncImage(
+                model = image, contentDescription = description,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = modifier.clickable { onSelect(bubble) },
+            )
+        } else {
+            ZoomableAsyncImage(
+                model = image, contentDescription = description, modifier = modifier,
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                onSizeResolved = { size ->
+                    if (size.isSpecifiedAndPositive()) ratio = (size.width / size.height).coerceIn(0.62f, 1.8f)
+                },
+            )
+        }
+        if (bubble.text.isEmpty()) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .width(252.dp)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
+                    .padding(end = 12.dp, top = 18.dp, bottom = 6.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) { BubbleMeta(time, bubble.delivery, pinned, starred, Color.White) }
+        }
+    }
+}
+
+private fun Size.isSpecifiedAndPositive() = this != Size.Unspecified && width > 0f && height > 0f
+
+@Composable
+private fun FileContent(file: BubbleFile, selecting: Boolean, onSelect: () -> Unit, onOpen: () -> Unit) {
+    Row(
+        Modifier
+            .padding(3.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(Color.Black.copy(alpha = 0.14f))
+            .clickable(onClick = if (selecting) onSelect else onOpen)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(Icons.Outlined.Description, null, tint = zero.text, modifier = Modifier.size(28.dp))
+        Column(Modifier.widthIn(min = 120.dp)) {
+            ZText(file.name, 15.sp, maxLines = 2)
+            ZText(file.name.substringAfterLast('.', file.mime.substringBefore('/')).uppercase(), 12.sp, color = zero.secondary)
+        }
+    }
+}
+
+@Composable
+private fun ApprovalContent(approval: BubbleApproval, actions: ZeroChatActions) {
+    Column(Modifier.padding(start = 11.5.dp, end = 12.dp, top = 8.dp, bottom = 2.dp).widthIn(min = 180.dp)) {
+        if (approval.question) {
+            ZText(remember(approval) { questionText(approval.details) }, 16.sp, maxLines = 12)
+            ZText("Type your answer below", 13.sp, color = zero.secondary, modifier = Modifier.padding(top = 4.dp))
+        } else {
+            ZText("Can I use ${approval.toolName.replace('_', ' ')}?", 16.sp, maxLines = 3)
+            Box(Modifier.padding(top = 4.dp).heightIn(max = 160.dp)) {
+                ZText(approval.details.take(600), 13.sp, color = zero.secondary, maxLines = 8)
+            }
+            Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                TextAction("Allow", zero.accent) { actions.answer(approval, true) }
+                TextAction("Don't allow", zero.danger) { actions.answer(approval, false) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TextAction(text: String, color: Color = zero.accent, onClick: () -> Unit) {
+    Box(Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 12.dp)) {
+        ZText(text, 15.sp, color = color, weight = androidx.compose.ui.text.font.FontWeight.Medium)
+    }
+}

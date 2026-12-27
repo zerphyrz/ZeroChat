@@ -123,6 +123,7 @@ import me.rerere.rikkahub.data.model.getInitialMessageNodes
 import me.rerere.rikkahub.ui.activity.QuickAskContinuationData
 import me.rerere.rikkahub.ui.activity.readQuickAskContinuationData
 import me.rerere.rikkahub.ui.activity.seedQuickAskChat
+import me.rerere.rikkahub.utils.base64Encode
 import me.rerere.rikkahub.utils.navigateToChatPage
 import org.koin.android.ext.android.inject
 import me.rerere.rikkahub.utils.fileSizeToString
@@ -259,10 +260,10 @@ internal suspend fun resolveSpontaneousNotificationTarget(
 }
 
 internal fun determineInitialChatScreen(
-    defaultScreen: Screen.Chat,
+    defaultScreen: Screen,
     deepLinkedConversationId: String?,
     spontaneousTarget: ResolvedSpontaneousChatTarget?,
-): Screen.Chat {
+): Screen {
     return when {
         spontaneousTarget != null -> spontaneousTarget.toScreen()
         !deepLinkedConversationId.isNullOrBlank() -> Screen.Chat(id = deepLinkedConversationId)
@@ -309,12 +310,12 @@ class RouteActivity : ComponentActivity() {
     private val spontaneousMessagingStateStore by inject<SpontaneousMessagingStateStore>()
     private val chatService by inject<me.rerere.rikkahub.service.ChatService>()
     private val conversationRepo by inject<me.rerere.rikkahub.data.repository.ConversationRepository>()
-    private var navStack by mutableStateOf<NavHostController?>(null)
+    internal var navStack by mutableStateOf<NavHostController?>(null)
     private var pendingTextSelection by mutableStateOf<QuickAskContinuationData?>(null)
     private var pendingConversationId by mutableStateOf<String?>(null)
     private var pendingResolvedSpontaneousTarget by mutableStateOf<ResolvedSpontaneousChatTarget?>(null)
     private var pendingShareIntent by mutableStateOf<ResolvedSharePayload?>(null)
-    private var initialChatScreen by mutableStateOf<Screen.Chat?>(null)
+    private var initialChatScreen by mutableStateOf<Screen?>(null)
     private var hasSuccessfulReplyBeforeSetup by mutableStateOf<Boolean?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -367,7 +368,7 @@ class RouteActivity : ComponentActivity() {
                     }
                 }
                 initialChatScreen = determineInitialChatScreen(
-                    defaultScreen = defaultStartScreen(),
+                    defaultScreen = Screen.Home,
                     deepLinkedConversationId = intentConversationId,
                     spontaneousTarget = spontaneousNotification?.let { resolveSpontaneousChatTarget(it) },
                 )
@@ -436,19 +437,6 @@ class RouteActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
-    }
-
-    private fun defaultStartScreen(): Screen.Chat {
-        return Screen.Chat(
-            id = if (readBooleanPreference("create_new_conversation_on_start", true)) {
-                Uuid.random().toString()
-            } else {
-                readStringPreference(
-                    "lastConversationId",
-                    Uuid.random().toString()
-                ) ?: Uuid.random().toString()
-            }
-        )
     }
 
     private fun navigateToIncomingConversation(conversationIdText: String) {
@@ -704,7 +692,7 @@ class RouteActivity : ComponentActivity() {
     }
 
     @Composable
-    fun AppRoutes(navBackStack: NavHostController, startDestination: Screen.Chat) {
+    fun AppRoutes(navBackStack: NavHostController, startDestination: Screen) {
         val toastState = rememberAppToasterState()
         val settings by settingsStore.settingsFlow.collectAsStateWithLifecycle()
         val tts = rememberCustomTtsState()
@@ -862,22 +850,31 @@ class RouteActivity : ComponentActivity() {
                         val activeChatTarget by backStackEntry.savedStateHandle
                             .getStateFlow(CHAT_ROUTE_TARGET_KEY, initialChatTarget)
                             .collectAsStateWithLifecycle()
-                        ChatPage(
-                            target = activeChatTarget,
-                        )
+                        me.rerere.rikkahub.ui.pages.zero.ZeroChatPage(target = activeChatTarget)
                     }
 
                     composable<Screen.ShareHandler> { backStackEntry ->
                         val route = backStackEntry.toRoute<Screen.ShareHandler>()
-                        ShareHandlerPage(
-                            text = route.text,
-                            files = route.files
+                        me.rerere.rikkahub.ui.pages.zero.ZeroNewChatPage(
+                            text = route.text.takeIf { it.isNotBlank() }?.base64Encode(),
+                            files = route.files,
                         )
                     }
 
                     composable<Screen.Setup> {
-                        OnboardingPage()
+                        me.rerere.rikkahub.ui.pages.zero.ZeroSetupPage(onOtherProviders = { navBackStack.navigate(Screen.SetupOther) })
                     }
+                    composable<Screen.SetupOther> { OnboardingPage() }
+
+                    composable<Screen.Home> { me.rerere.rikkahub.ui.pages.zero.ZeroHomePage() }
+                    composable<Screen.ZeroCoreInstructions> { me.rerere.rikkahub.ui.pages.zero.ZeroCoreInstructionsPage() }
+                    composable<Screen.ZeroStarred> { me.rerere.rikkahub.ui.pages.zero.ZeroStarredPage() }
+                    composable<Screen.ZeroNewChat> { backStackEntry ->
+                        val route = backStackEntry.toRoute<Screen.ZeroNewChat>()
+                        me.rerere.rikkahub.ui.pages.zero.ZeroNewChatPage(route.text, route.files)
+                    }
+                    composable<Screen.ZeroMedia> { me.rerere.rikkahub.ui.pages.zero.ZeroMediaPage(it.toRoute<Screen.ZeroMedia>().conversationId) }
+                    composable<Screen.ZeroPastChats> { me.rerere.rikkahub.ui.pages.zero.ZeroPastChatsPage(it.toRoute<Screen.ZeroPastChats>().assistantId) }
 
 
 
@@ -912,7 +909,7 @@ class RouteActivity : ComponentActivity() {
                     composable<Screen.Setting> {
                         AdaptiveSettingsScaffold(
                             selected = SettingsDestination.Display,
-                            compactContent = { SettingPage() },
+                            compactContent = { me.rerere.rikkahub.ui.pages.zero.ZeroSettingsPage() },
                         ) {
                             SettingDisplayPage()
                         }
@@ -1381,6 +1378,25 @@ class RouteActivity : ComponentActivity() {
 }
 
 sealed interface Screen {
+    /** The chat list; every other screen sits on top of it. */
+    @Serializable
+    data object Home : Screen
+
+    @Serializable
+    data object ZeroCoreInstructions : Screen
+
+    @Serializable
+    data object ZeroStarred : Screen
+
+    @Serializable
+    data class ZeroNewChat(val text: String? = null, val files: List<String> = emptyList()) : Screen
+
+    @Serializable
+    data class ZeroMedia(val conversationId: String) : Screen
+
+    @Serializable
+    data class ZeroPastChats(val assistantId: String) : Screen
+
     @Serializable
     data class Chat(
         val id: String,
@@ -1396,6 +1412,10 @@ sealed interface Screen {
 
     @Serializable
     data object Setup : Screen
+
+    /** Setup for providers other than DeepSeek. */
+    @Serializable
+    data object SetupOther : Screen
 
 
     @Serializable

@@ -33,7 +33,7 @@ class AssistantSerializationTest {
     }
 
     @Test
-    fun olderAssistantJsonDefaultsThinkingBudgetToAuto() {
+    fun olderAssistantJsonDefaultsThinkingBudgetToOff() {
         val assistant = Json.decodeFromString<Assistant>(
             """
             {
@@ -43,7 +43,7 @@ class AssistantSerializationTest {
             """.trimIndent()
         )
 
-        assertEquals(-1, assistant.thinkingBudget)
+        assertEquals(0, assistant.thinkingBudget)
     }
 
     @Test

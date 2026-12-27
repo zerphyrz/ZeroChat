@@ -32,6 +32,19 @@ val viewModelModule = module {
             modelMetadataResolver = get(),
         )
     }
+    viewModel { params ->
+        me.rerere.rikkahub.ui.pages.zero.ZeroChatVM(
+            id = params.get(),
+            app = get(),
+            settingsStore = get(),
+            chatService = get(),
+            messenger = get(),
+            store = get(),
+            warmup = get(),
+        )
+    }
+    viewModel { me.rerere.rikkahub.ui.pages.zero.ZeroHomeVM(get(), get(), get(), get(), get()) }
+    viewModel { me.rerere.rikkahub.ui.pages.zero.ZeroSetupVM(get(), get(), get()) }
     viewModel<SettingVM> {
         SettingVM(
             settingsStore = get(),

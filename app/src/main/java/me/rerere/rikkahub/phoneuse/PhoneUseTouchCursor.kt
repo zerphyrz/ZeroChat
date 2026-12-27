@@ -145,7 +145,7 @@ internal class PhoneUseTouchCursor(
 
     private fun cursorPalette(): PhoneCursorHazePalette {
         val preferences = settings.settingsFlow.value
-        val dark = when (service.readStringPreference("colorMode", "SYSTEM")) {
+        val dark = when (service.readStringPreference("colorMode", "DARK")) {
             "DARK" -> true
             "LIGHT" -> false
             else -> service.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==

@@ -1,0 +1,221 @@
+package me.rerere.rikkahub.ui.pages.zero
+
+import me.rerere.ai.core.MessageRole
+import me.rerere.ai.ui.ToolApprovalState
+import me.rerere.ai.ui.UIMessage
+import me.rerere.ai.ui.UIMessagePart
+import me.rerere.rikkahub.data.ai.tools.ASK_USER_TOOL_NAME
+import me.rerere.rikkahub.data.model.Conversation
+import me.rerere.rikkahub.service.zero.OutgoingMessage
+import me.rerere.rikkahub.service.zero.parseBubble
+import me.rerere.rikkahub.service.zero.splitIntoBubbles
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlin.uuid.Uuid
+
+data class BubbleQuote(val author: String, val text: String, val mine: Boolean, val targetKey: String?)
+
+data class BubbleFile(val name: String, val url: String, val mime: String)
+
+data class BubbleApproval(val toolCallId: String, val toolName: String, val details: String, val question: Boolean)
+
+data class ChatBubble(
+    val key: String,
+    /** Null while the message is still waiting in the outbox. */
+    val messageId: Uuid?,
+    /** Position inside the message, in the order [bubblePieces] lists them. */
+    val index: Int,
+    val mine: Boolean,
+    val text: String,
+    val time: Long,
+    val quote: BubbleQuote? = null,
+    val image: String? = null,
+    val file: BubbleFile? = null,
+    val approval: BubbleApproval? = null,
+    val delivery: Delivery? = null,
+) {
+    /** One-line description used for quotes, the pinned bar, previews and copying. */
+    val summary: String
+        get() = when {
+            text.isNotBlank() -> text
+            image != null -> "Photo"
+            file != null -> file.name
+            approval != null -> "Waiting for your answer"
+            else -> ""
+        }
+}
+
+/** Where a bubble's content sits inside its message. */
+internal data class BubblePiece(
+    val part: Int,
+    val segment: Int,
+    val text: String = "",
+    val image: String? = null,
+    val file: BubbleFile? = null,
+    val approval: BubbleApproval? = null,
+)
+
+private val MARKDOWN_IMAGE = Regex("""!\[([^\]\n]*)]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)""")
+
+internal fun UIMessage.bubblePieces(split: Boolean): List<BubblePiece> = buildList {
+    val assistant = role == MessageRole.ASSISTANT
+    parts.forEachIndexed { index, part ->
+        when (part) {
+            is UIMessagePart.Text -> textSegments(part.text, assistant && split).forEachIndexed { segment, text ->
+                val picture = MARKDOWN_IMAGE.matchEntire(text.trim()).takeIf { assistant }
+                add(
+                    if (picture != null) {
+                        BubblePiece(index, segment, text = picture.groupValues[1], image = picture.groupValues[2])
+                    } else {
+                        BubblePiece(index, segment, text = text)
+                    }
+                )
+            }
+
+            is UIMessagePart.Image -> add(BubblePiece(index, 0, image = part.url))
+            is UIMessagePart.Document -> add(BubblePiece(index, 0, file = BubbleFile(part.fileName, part.url, part.mime)))
+            is UIMessagePart.Video -> add(BubblePiece(index, 0, file = BubbleFile("Video", part.url, "video/*")))
+            is UIMessagePart.Audio -> add(BubblePiece(index, 0, file = BubbleFile("Audio", part.url, "audio/*")))
+            is UIMessagePart.ToolCall -> if (part.approvalState is ToolApprovalState.Pending) {
+                add(
+                    BubblePiece(
+                        index, 0,
+                        approval = BubbleApproval(
+                            part.toolCallId, part.toolName, part.arguments, question = part.toolName == ASK_USER_TOOL_NAME,
+                        ),
+                    )
+                )
+            }
+
+            else -> Unit
+        }
+    }
+}
+
+private fun textSegments(text: String, split: Boolean): List<String> = when {
+    !split -> listOf(text.trim()).filter { it.isNotEmpty() }
+    // A picture always gets its own bubble, even in the middle of a paragraph.
+    else -> splitIntoBubbles(MARKDOWN_IMAGE.replace(text) { "\n\n${it.value}\n\n" })
+}
+
+internal fun bubbleKey(messageId: Uuid, index: Int) = "$messageId#$index"
+
+/**
+ * Flattens the conversation into bubbles, oldest first.
+ *
+ * @param shown how many bubbles of a message are visible yet; null means all of them.
+ */
+internal fun buildBubbles(
+    messages: List<UIMessage>,
+    contact: String,
+    outbox: List<OutgoingMessage>,
+    split: Boolean,
+    replying: Boolean,
+    shown: (UIMessage) -> Int?,
+): List<ChatBubble> {
+    val result = mutableListOf<ChatBubble>()
+    val lastReply = messages.indexOfLast { it.role == MessageRole.ASSISTANT || it.role == MessageRole.TOOL }
+
+    fun add(message: UIMessage, id: Uuid?, keyId: Uuid, time: Long, delivery: Delivery?) {
+        val mine = message.role == MessageRole.USER
+        val pieces = message.bubblePieces(split)
+        val limit = if (mine) pieces.size else shown(message) ?: pieces.size
+        // A single picture carries the text as its caption, as it would when sent from the gallery.
+        val caption = pieces.takeIf { mine && it.count { p -> p.image != null } == 1 && it.size == 2 }
+            ?.firstOrNull { it.image == null && it.file == null && it.approval == null }
+        pieces.take(limit).forEachIndexed { index, piece ->
+            if (piece === caption) return@forEachIndexed
+            val parsed = parseBubble(caption?.text ?: piece.text)
+            val quote = parsed.quote?.let { quoted -> resolveQuote(quoted, result, mine, contact) }
+            result += ChatBubble(
+                key = bubbleKey(keyId, index),
+                messageId = id,
+                index = index,
+                mine = mine,
+                text = parsed.body,
+                time = time,
+                quote = quote,
+                image = piece.image,
+                file = piece.file,
+                approval = piece.approval,
+                delivery = delivery,
+            )
+        }
+    }
+
+    messages.forEachIndexed { index, message ->
+        when (message.role) {
+            MessageRole.USER -> add(
+                message, message.id, message.id, message.createdAt.epochMillis(),
+                if (index < lastReply || replying) Delivery.READ else Delivery.SENT,
+            )
+
+            MessageRole.ASSISTANT -> add(message, message.id, message.id, message.createdAt.epochMillis(), null)
+            else -> Unit
+        }
+    }
+    outbox.forEach { waiting ->
+        add(UIMessage(role = MessageRole.USER, parts = waiting.parts), null, waiting.id, waiting.createdAt, Delivery.PENDING)
+    }
+    return result
+}
+
+/** Finds the quoted bubble, preferring the newest match. */
+private fun resolveQuote(quoted: String, earlier: List<ChatBubble>, mine: Boolean, contact: String): BubbleQuote {
+    val needle = quoted.trim().trimEnd('…', '.').trim()
+    val target = earlier.lastOrNull { needle.isNotEmpty() && it.summary.replace('\n', ' ').contains(needle, ignoreCase = true) }
+    val fromMe = target?.mine ?: !mine
+    return BubbleQuote(if (fromMe) "You" else contact, target?.summary ?: quoted, fromMe, target?.key)
+}
+
+/** Removes one bubble without touching the rest of its message. */
+internal fun Conversation.withoutBubbles(bubbles: List<ChatBubble>, split: Boolean): Conversation {
+    val byMessage = bubbles.filter { it.messageId != null }.groupBy { it.messageId }
+    if (byMessage.isEmpty()) return this
+    val nodes = messageNodes.mapNotNull { node ->
+        val current = node.currentMessage
+        val removed = byMessage[current.id] ?: return@mapNotNull node
+        val pieces = current.bubblePieces(split)
+        val gone = removed.mapNotNull { pieces.getOrNull(it.index) }.toMutableSet()
+        // The caption shares its picture's bubble, so it goes with it.
+        if (removed.any { it.mine && it.image != null && it.text.isNotEmpty() }) gone += pieces.filter { it.text.isNotEmpty() }
+        val parts = current.parts.mapIndexedNotNull { index, part ->
+            val own = pieces.filter { it.part == index }
+            val left = own.filterNot { it in gone }
+            when {
+                own.isEmpty() || left.size == own.size -> part
+                left.isEmpty() -> null
+                part is UIMessagePart.Text -> part.copy(text = left.joinToString("\n\n") { it.source() })
+                else -> part
+            }
+        }
+        val stillThere = parts.any { it !is UIMessagePart.Reasoning && it !is UIMessagePart.Thinking }
+        if (!stillThere) return@mapNotNull null
+        node.copy(messages = node.messages.map { if (it.id == current.id) it.copy(parts = parts) else it })
+    }
+    return copy(messageNodes = nodes, updateAt = Instant.now())
+}
+
+private fun BubblePiece.source() = if (image != null) "![$text]($image)" else text
+
+/** Drops messages older than [seconds]; returns null when nothing expired. */
+internal fun Conversation.withoutExpired(seconds: Long, now: Long): Conversation? {
+    val limit = now - seconds * 1000
+    val kept = messageNodes.dropWhile { it.currentMessage.createdAt.epochMillis() < limit }
+        // Never leave a tool result without the call it answers.
+        .dropWhile { it.role == MessageRole.TOOL }
+    return if (kept.size == messageNodes.size) null else copy(messageNodes = kept).forgetSummary()
+}
+
+/** Message positions changed, so anything that refers to them has to go. */
+internal fun Conversation.forgetSummary(): Conversation = copy(
+    truncateIndex = -1,
+    contextSummary = null,
+    contextSummaryUpToIndex = -1,
+    updateAt = Instant.now(),
+)
+
+internal fun ChatBubble.day(): LocalDate = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
+
+internal val WEB_LINK = Regex("""https?://[^\s<>()\[\]"]+""")

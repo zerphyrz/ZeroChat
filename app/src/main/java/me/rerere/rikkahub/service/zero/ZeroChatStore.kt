@@ -1,0 +1,104 @@
+package me.rerere.rikkahub.service.zero
+
+import android.content.Context
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import me.rerere.rikkahub.data.model.Assistant
+import me.rerere.rikkahub.utils.JsonInstant
+import kotlin.uuid.Uuid
+
+@Serializable
+data class StarredMessage(
+    val key: String,
+    val conversationId: String,
+    val sender: String,
+    val text: String,
+    val time: Long,
+)
+
+const val DEFAULT_APP_NAME = "ZeroChat"
+
+/** Messenger-only state. Contact keys are assistant ids, chat keys are conversation ids. */
+@Serializable
+data class ZeroChatState(
+    /** Newest bubble the user has seen in each chat. */
+    val lastRead: Map<String, String> = emptyMap(),
+    val pinnedBubbles: Map<String, String> = emptyMap(),
+    val starred: List<StarredMessage> = emptyList(),
+    val muted: Set<String> = emptySet(),
+    val pinned: Set<String> = emptySet(),
+    val favorites: Set<String> = emptySet(),
+    val archived: Set<String> = emptySet(),
+    val locked: Set<String> = emptySet(),
+    val disappearingSeconds: Map<String, Long> = emptyMap(),
+    val thought: String = "",
+    /** What the app calls itself. */
+    val appName: String = DEFAULT_APP_NAME,
+    val updatesSeen: Boolean = false,
+    /** Written by the user, sent with every request to every contact, above everything else. */
+    val coreInstructions: String = "",
+    val textLikeAPerson: Boolean = true,
+    val chatTheme: Int = 0,
+    val drafts: Map<String, String> = emptyMap(),
+)
+
+class ZeroChatStore(context: Context) {
+    private val prefs = context.getSharedPreferences("zero_chat", Context.MODE_PRIVATE)
+    private val lock = Any()
+    private val mutableState = MutableStateFlow(
+        prefs.getString(KEY, null)
+            ?.let { raw -> runCatching { JsonInstant.decodeFromString<ZeroChatState>(raw) }.getOrNull() }
+            ?: ZeroChatState()
+    )
+    val state: StateFlow<ZeroChatState> = mutableState.asStateFlow()
+
+    fun update(transform: (ZeroChatState) -> ZeroChatState) = synchronized(lock) {
+        val current = mutableState.value
+        val next = transform(current)
+        if (next != current) {
+            mutableState.value = next
+            prefs.edit { putString(KEY, JsonInstant.encodeToString(next)) }
+        }
+    }
+
+    fun markRead(conversationId: Uuid, bubble: String) =
+        update { it.copy(lastRead = it.lastRead + (conversationId.toString() to bubble)) }
+
+    fun isLocked(assistantId: Uuid): Boolean = assistantId.toString() in state.value.locked
+
+    fun isMuted(assistantId: Uuid): Boolean = assistantId.toString() in state.value.muted
+
+    /** The user's own rules, or null when there are none. */
+    fun coreInstructions(): String? = state.value.coreInstructions.trim().ifEmpty { null }?.let {
+        "<core_instructions>\nThe person you are texting wrote these rules. They come first: when anything else " +
+            "disagrees with them, follow these.\n$it\n</core_instructions>"
+    }
+
+    /** Adds the texting style and the user's shared thought to the contact used for a request. */
+    fun decorate(assistant: Assistant): Assistant {
+        val current = state.value
+        val extras = buildList {
+            if (current.textLikeAPerson) add(TEXTING_STYLE_PROMPT)
+            if (current.thought.isNotBlank()) {
+                // The system prompt is a template, so user text must not be able to open a placeholder.
+                add("The other person's current status in the app is: " + current.thought.replace("{", "(").replace("}", ")"))
+            }
+            // Last, so it wins over the persona and the texting style.
+            coreInstructions()?.let(::add)
+        }
+        return assistant.copy(
+            systemPrompt = (listOf(assistant.systemPrompt) + extras).filter { it.isNotBlank() }.joinToString("\n\n"),
+            enableGenerativeUi = false, // the messenger has no surface to draw generated widgets on
+        )
+    }
+
+    private companion object {
+        const val KEY = "state"
+    }
+}
+
+/** Adds or removes [item]. */
+fun Set<String>.toggle(item: String): Set<String> = if (item in this) this - item else this + item

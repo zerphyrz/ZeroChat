@@ -1,0 +1,167 @@
+package me.rerere.rikkahub.ui.pages.zero
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Looper
+import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import me.rerere.rikkahub.data.model.Avatar
+import me.rerere.rikkahub.ui.hooks.PremiumHaptics
+import me.rerere.rikkahub.ui.theme.LocalDarkMode
+import me.rerere.rikkahub.ui.theme.Shapes
+import me.rerere.rikkahub.ui.theme.findPresetTheme
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.time.Duration
+import kotlin.uuid.Uuid
+
+/** Opt-in renders of the messenger screens (-Dlastchat.renderDir=...), with invented contacts. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = Application::class, qualifiers = "w393dp-h873dp-440dpi", fontScale = 1.1f)
+class ZeroRenderTest {
+    private val output = System.getProperty("lastchat.renderDir")?.takeIf { it.isNotBlank() }?.let(::File)
+    private val noHaptics = PremiumHaptics(object : HapticFeedback {
+        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
+    }, null, false)
+
+    private fun render(name: String, dark: Boolean = true, content: @Composable () -> Unit) {
+        assumeTrue(output != null)
+        output?.mkdirs()
+        val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+        WindowCompat.setDecorFitsSystemWindows(activity.window, false)
+        activity.setContent {
+            MaterialTheme(colorScheme = findPresetTheme("zero").getColorScheme(dark), shapes = Shapes) {
+                CompositionLocalProvider(LocalDarkMode provides dark, LocalZeroHaptics provides noHaptics, content = content)
+            }
+        }
+        val view = activity.window.decorView
+        // The reference phone's status bar.
+        val bars = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 91, 0, 0)).build()
+        repeat(8) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+            ViewCompat.dispatchApplyWindowInsets(view, bars)
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(2400, View.MeasureSpec.EXACTLY),
+            )
+            view.layout(0, 0, 1080, 2400)
+        }
+        val bitmap = Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        File(output, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private var clock = java.time.LocalDate.now().atTime(17, 20)
+        .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    private fun bubble(mine: Boolean, text: String, quote: BubbleQuote? = null, file: BubbleFile? = null): ChatBubble {
+        clock += 60_000
+        val id = Uuid.random()
+        return ChatBubble(
+            bubbleKey(id, 0), id, 0, mine, text, clock, quote, file = file, delivery = if (mine) Delivery.READ else null,
+        )
+    }
+
+    private fun chat() = ZeroChatUiState(
+        contactId = Uuid.NIL, name = "Zero", avatar = Avatar.Dummy, loaded = true,
+        bubbles = listOf(
+            bubble(false, "ok I finally watched it"),
+            bubble(false, "I hate it so much"),
+            bubble(true, "what even was that ending", BubbleQuote("Zero", "I hate it so much", false, null)),
+            bubble(false, "Nonsense", BubbleQuote("You", "what even was that ending", true, null)),
+            bubble(false, "I want my evening back"),
+            bubble(false, "at least the soundtrack was good, I had it on repeat the whole way home"),
+            bubble(true, "you cried didn't you", BubbleQuote("Zero", "I want my evening back", false, null)),
+            bubble(true, "admit it"),
+            bubble(false, "one tear"),
+            bubble(false, "maybe two"),
+            bubble(true, "lol knew it"),
+        ),
+    ).let { it.copy(pinnedKey = it.bubbles[1].key) }
+
+    @Test
+    fun chatDark() = render("chat") { ZeroChatScreen(chat(), TextFieldValue(""), {}, emptyList(), object : ZeroChatActions {}) }
+
+    private fun home() = ZeroHomeState(
+        loaded = true,
+        chats = listOf(
+            chat("Study group", "ok so chapter 4 is the hard one, bring notes", pinned = true, muted = true),
+            chat("Zero", "one tear", unread = 2),
+            chat("Notes", "", draft = "buy milk"),
+            chat("Chef", "Smell it first. Then decide.", mine = true),
+            chat("Coach", "10k steps. no excuses"),
+            chat("Translator", "Selamat pagi = good morning"),
+            chat("Old pal", "hey", archived = true),
+        ),
+        myName = "Alex",
+    ).let { it.copy(main = it.chats[1]) }
+
+    private fun chat(
+        name: String, text: String, pinned: Boolean = false, muted: Boolean = false, unread: Int = 0,
+        draft: String = "", mine: Boolean = false, archived: Boolean = false,
+    ) = HomeChat(
+        contactId = name, conversationId = name, name = name, avatar = Avatar.Dummy,
+        last = bubble(mine, text), draft = draft, time = clock, pinned = pinned, muted = muted, unread = unread, archived = archived,
+    )
+
+    @Test
+    fun homeDark() = render("home") { ZeroHomeScreen(home(), null, {}, emptyList(), object : ZeroHomeActions {}) }
+
+    @Test
+    fun homeLight() = render("home_light", dark = false) { ZeroHomeScreen(home(), null, {}, emptyList(), object : ZeroHomeActions {}) }
+
+    @Test
+    fun settings() = render("settings") { ZeroSettingsScreen(home(), {}, {}, {}, {}, {}) }
+
+    @Test
+    fun coreInstructions() = render("core") { ZeroCoreInstructionsScreen(EMOTIONS_EXAMPLE, {}) {} }
+
+    @Test
+    fun chatMenu() = render("chat_menu") {
+        // The real menu is a popup, which never goes idle under Robolectric, so draw its content in place.
+        ZeroChatScreen(chat(), TextFieldValue(""), {}, emptyList(), object : ZeroChatActions {})
+        Box(Modifier.fillMaxSize().padding(top = 52.dp, end = 4.dp), contentAlignment = Alignment.TopEnd) {
+            Column(Modifier.width(211.dp).background(zero.menu, RoundedCornerShape(16.dp)).padding(vertical = 12.dp)) {
+                ChatMenuItems(chat(), object : ZeroChatActions {}, { it }, {}) {}
+            }
+        }
+    }
+
+    @Test
+    fun setup() = render("setup") { ZeroSetupScreen(false, null, {}, {}) {} }
+
+    @Test
+    fun chatLight() = render("chat_light", dark = false) {
+        ZeroChatScreen(chat().copy(typing = true), TextFieldValue("on my way"), {}, emptyList(), object : ZeroChatActions {})
+    }
+}
