@@ -18,8 +18,10 @@ import me.rerere.rikkahub.ui.pages.zero.setupModels
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
+import org.junit.AfterClass
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.koin.core.context.stopKoin
 import org.koin.core.context.GlobalContext
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -106,6 +108,11 @@ class ZeroStartupTest {
             compose.waitForIdle()
         }
         server.close()
+    }
+
+    companion object {
+        /** After the application has terminated, so later test classes in this process can start their own Koin. */
+        @AfterClass @JvmStatic fun releaseKoin() = stopKoin()
     }
 
     /** Answers every request like DeepSeek would: streamed when asked to, otherwise in one piece. */
