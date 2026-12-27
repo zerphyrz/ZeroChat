@@ -68,6 +68,7 @@ fun ZeroChatPage(target: ChatRouteTarget) {
         mutableStateOf(TextFieldValue(vm.draft, TextRange(vm.draft.length)))
     }
     var dialog by remember { mutableStateOf<ChatDialog?>(null) }
+    var making by remember { mutableStateOf<ChatBubble?>(null) }
     var deleting by remember { mutableStateOf<List<ChatBubble>>(emptyList()) }
 
     fun import(uris: List<Uri>, done: () -> Unit = {}) {
@@ -139,7 +140,11 @@ fun ZeroChatPage(target: ChatRouteTarget) {
             override fun chooseLength() { dialog = ChatDialog.LENGTH }
             override fun describeLook() { dialog = ChatDialog.LOOK }
             override fun loadPhoto(bubble: ChatBubble) {
-                if (vm.state.value.photoSource == PhotoSource.OFF) dialog = ChatDialog.PHOTOS else vm.loadPhoto(bubble)
+                when (vm.state.value.photoSource) {
+                    PhotoSource.OFF -> dialog = ChatDialog.PHOTOS
+                    PhotoSource.PERCHANCE -> making = bubble
+                    else -> vm.loadPhoto(bubble)
+                }
             }
             override fun stop() = vm.stop()
             override fun clear() { dialog = ChatDialog.CLEAR }
@@ -197,6 +202,14 @@ fun ZeroChatPage(target: ChatRouteTarget) {
     // Opened straight from a notification there is no list underneath yet.
     BackHandler(nav.previousBackStackEntry == null) { nav.backToHome() }
     ZeroChatScreen(state, text, { text = it }, vm.attachments, actions, searchQuery = target.searchQuery)
+
+    making?.let { bubble ->
+        PerchanceDialog(bubble.photo.orEmpty(), { making = null }) { picture ->
+            val failed = "Couldn't take that picture. Save it, then send it with the paperclip"
+            if (picture == null) toaster.show(failed, ToastType.Warning)
+            else vm.savePhoto(bubble, picture) { saved -> if (saved) making = null else toaster.show(failed, ToastType.Warning) }
+        }
+    }
 
     when (dialog) {
         ChatDialog.DISAPPEARING -> ChoiceDialog(

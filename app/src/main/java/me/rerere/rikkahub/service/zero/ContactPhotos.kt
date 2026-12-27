@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import me.rerere.ai.provider.ImageGenerationParams
 import me.rerere.ai.provider.ProviderManager
@@ -29,6 +30,7 @@ enum class PhotoSource(val label: String) {
     OFF("Off"),
     FREE("Free, slow (AI Horde, no key)"),
     POLLINATIONS("Fast (Pollinations, free key)"),
+    PERCHANCE("Perchance (free, you press generate)"),
     OWN_MODEL("My own image model"),
 }
 
@@ -90,7 +92,7 @@ class ContactPhotos(
     /** @param again true when the user tapped a photo that failed or was never made. Nothing is sent while photos are off. */
     fun request(file: File, description: String, again: Boolean = false) {
         val source = store.state.value.photoSource
-        if (file.exists() || source == PhotoSource.OFF) return
+        if (file.exists() || source == PhotoSource.OFF || source == PhotoSource.PERCHANCE) return
         val states = PhotoFiles.mutableStates
         synchronized(this) {
             val state = states.value[file.name]
@@ -122,6 +124,20 @@ class ContactPhotos(
 
     fun setKey(source: PhotoSource, key: String) = secrets.setPhotoKey(source.name, key)
 
+    /** Puts a picture the user made themselves in the place of the photo. */
+    fun save(file: File, image: String, done: (Boolean) -> Unit) {
+        scope.launch(Dispatchers.IO) {
+            val saved = runCatching {
+                val bytes = if (image.startsWith("data:image/")) Base64.Mime.decode(image.substringAfter("base64,")) else client.download(image)
+                check(isPicture(bytes)) { "Not a picture" }
+                file.parentFile?.mkdirs()
+                file.writeBytes(bytes)
+                PhotoFiles.mutableStates.update { it + (file.name to PhotoState(loading = false)) }
+            }.isSuccess
+            withContext(Dispatchers.Main) { done(saved) }
+        }
+    }
+
     fun remove(files: List<File>) {
         if (files.isNotEmpty()) scope.launch(Dispatchers.IO) { files.forEach { it.delete() } }
     }
@@ -143,6 +159,11 @@ class ContactPhotos(
             else -> Base64.Mime.decode(item.data.substringAfter("base64,"))
         }
     }
+}
+
+internal fun isPicture(bytes: ByteArray): Boolean {
+    val head = bytes.take(12).toByteArray().toString(Charsets.ISO_8859_1)
+    return head.startsWith("\u00ff\u00d8\u00ff") || head.startsWith("\u0089PNG") || (head.startsWith("RIFF") && head.endsWith("WEBP"))
 }
 
 internal suspend fun PlatformHttpClient.download(url: String): ByteArray {

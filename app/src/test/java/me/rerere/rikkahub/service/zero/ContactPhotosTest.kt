@@ -101,14 +101,30 @@ class ContactPhotosTest {
         val photo = PollinationsPhotos(server).create("sk_test", "Sleepy selfie in bed, black bob, morning light")
         assertArrayEquals("PIC".encodeToByteArray(), photo)
         val second = server.seen.last().body!!.decodeToString()
-        assertTrue(second, "black bob, morning light" in second && "in bed" !in second && "\"safe\":\"sexual\"" in second)
+        assertTrue(second, "black bob, morning light" in second && "in bed" !in second)
+    }
+
+    @Test
+    fun explicitWordsNeverReachPollinations() = runTest {
+        val server = Horde { 200 to """{"data":[{"b64_json":"UElD"}]}""" }
+        PollinationsPhotos(server).create("sk_test", "Nude selfie, black bob")
+        assertEquals(1, server.seen.size)
+        val sent = server.seen.single().body!!.decodeToString()
+        assertTrue(sent, "ude" !in sent && "black bob" in sent && "hoodie" in sent)
+    }
+
+    @Test
+    fun onlyRealPicturesAreKept() {
+        assertTrue(isPicture(byteArrayOf(-1, -40, -1, 0)))
+        assertTrue(isPicture("RIFF1234WEBPVP8".encodeToByteArray()))
+        assertTrue(!isPicture("<html>".encodeToByteArray()))
     }
 
     @Test
     fun pollinationsSaysWhatWentWrong() = runTest {
         suspend fun problem(answer: Pair<Int, String>) =
             runCatching { PollinationsPhotos(Horde { answer }).create("sk_test", "a desk") }.exceptionOrNull()?.message
-        assertEquals("The photo filter said no to this one. Ask for a different pic", problem(blocked))
+        assertEquals("Pollinations said no to this one. Ask for a different pic", problem(blocked))
         assertEquals("Pollinations 400: Invalid parameters", problem(400 to """{"error":{"code":"BAD_REQUEST","message":"Invalid parameters"}}"""))
         assertEquals("Pollinations didn't accept your key", problem(401 to "{}"))
         assertEquals("Pollinations 502: no reason given", problem(502 to "<html>"))

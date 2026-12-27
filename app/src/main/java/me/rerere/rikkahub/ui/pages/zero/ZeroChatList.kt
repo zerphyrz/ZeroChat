@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.service.zero.PhotoFiles
+import me.rerere.rikkahub.service.zero.PhotoSource
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.ui.ImagePreviewDialog
 import me.rerere.rikkahub.ui.hooks.HapticPattern
@@ -308,7 +309,7 @@ private fun Bubble(
             .padding(start = if (mine) 0.dp else TAIL_WIDTH, end = if (mine) TAIL_WIDTH else 0.dp),
     ) {
         val image = bubble.image
-        if (image != null) ImageContent(bubble, image, first, time, pinned, starred, selecting, onSelect) { actions.loadPhoto(bubble) }
+        if (image != null) ImageContent(bubble, image, first, time, pinned, starred, selecting, onSelect, state.photoSource == PhotoSource.PERCHANCE) { actions.loadPhoto(bubble) }
         bubble.file?.let { FileContent(it, selecting, { onSelect(bubble) }, { actions.open(it) }) }
         bubble.approval?.let { ApprovalContent(it, actions) }
 
@@ -364,7 +365,7 @@ private fun QuoteOf(
 @Composable
 private fun ImageContent(
     bubble: ChatBubble, image: String, first: Boolean, time: String, pinned: Boolean, starred: Boolean,
-    selecting: Boolean, onSelect: (ChatBubble) -> Unit, onLoad: () -> Unit,
+    selecting: Boolean, onSelect: (ChatBubble) -> Unit, perchance: Boolean, onLoad: () -> Unit,
 ) {
     val making by PhotoFiles.states.collectAsState()
     val file = remember(image) { File(image.removePrefix("file://")) }
@@ -388,9 +389,9 @@ private fun ImageContent(
                     if (state?.loading == true) {
                         CircularProgressIndicator(Modifier.size(38.dp), color = zero.secondary, strokeWidth = 2.5.dp)
                     } else {
-                        ZText(if (state != null) "Photo didn't send. Tap to try again" else "Tap to load photo", 14.sp, color = zero.text, maxLines = 2, align = TextAlign.Center)
+                        ZText(if (perchance) "Tap to make this photo on Perchance" else if (state != null) "Photo didn't send. Tap to try again" else "Tap to load photo", 14.sp, color = zero.text, maxLines = 2, align = TextAlign.Center)
                     }
-                    state?.note?.let { ZText(it, 13.sp, color = zero.secondary, maxLines = 5, align = TextAlign.Center) }
+                    state?.note?.takeUnless { perchance }?.let { ZText(it, 13.sp, color = zero.secondary, maxLines = 5, align = TextAlign.Center) }
                 }
             }
         } else AsyncImage(

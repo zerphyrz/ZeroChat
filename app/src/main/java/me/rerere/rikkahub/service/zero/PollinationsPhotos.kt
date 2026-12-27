@@ -14,13 +14,19 @@ import kotlin.io.encoding.Base64
 
 /** An OpenAI-style picture API with a free key. https://gen.pollinations.ai/docs */
 internal class PollinationsPhotos(private val client: PlatformHttpClient) {
-    private class Blocked : Exception("The photo filter said no to this one. Ask for a different pic")
+    private class Blocked : Exception("Pollinations said no to this one. Ask for a different pic")
 
-    /** The filter also trips over harmless words such as "in bed", so a blocked photo gets one plainer try. */
-    suspend fun create(key: String, description: String): ByteArray = try {
-        request(key, description)
-    } catch (_: Blocked) {
-        request(key, plainer(description))
+    /**
+     * Pollinations' optional "sexual" check refuses harmless selfies, so explicit wording is caught here instead.
+     * Checks the service itself insists on still run, and a refusal gets one plainer try.
+     */
+    suspend fun create(key: String, description: String): ByteArray {
+        if (EXPLICIT.containsMatchIn(description)) return request(key, plainer(description))
+        return try {
+            request(key, "$description, fully clothed")
+        } catch (_: Blocked) {
+            request(key, plainer(description))
+        }
     }
 
     private suspend fun request(key: String, description: String): ByteArray {
@@ -28,7 +34,6 @@ internal class PollinationsPhotos(private val client: PlatformHttpClient) {
             put("prompt", description)
             put("model", "black-forest-labs/flux.1-schnell")
             put("size", "832x1216")
-            put("safe", "sexual")
         }
         val response = client.execute(
             PlatformHttpRequest(
@@ -58,6 +63,11 @@ internal class PollinationsPhotos(private val client: PlatformHttpClient) {
     private fun JsonObject?.text(name: String) = this?.get(name)?.jsonPrimitiveOrNull?.contentOrNull
 }
 
+private val EXPLICIT = Regex(
+    """\b(nud\w+|naked|nsfw|topless|bottomless|undress\w*|unclothed|lingerie|underwear|nipples?|breasts?|genital\w*|porn\w*|erotic\w*|sex\w*|explicit|see-through)\b""",
+    RegexOption.IGNORE_CASE,
+)
+
 private val TOUCHY = Regex(
     """\b(bed\w*|blankets?|sheets?|pillows?|sleep\w*|asleep|woke|wak\w+|pajamas?|pyjamas?|nightgown|lingerie|bra|underwear|tank|crop|tight|""" +
         """skin|bare|body|curv\w*|chest|cleavage|legs?|thighs?|shoulders?|lips?|lying|laying|shower|bath\w*|towel|sexy|seductive|sensual|flirt\w*|intimate|""" +
@@ -67,5 +77,5 @@ private val TOUCHY = Regex(
 
 /** Keeps the harmless parts of a description and dresses the person in something plain. */
 internal fun plainer(description: String): String =
-    (listOf("Casual everyday snapshot of an adult wearing an oversized hoodie") +
-        description.split(',', '.', ';').map { it.trim() }.filter { it.isNotEmpty() && !TOUCHY.containsMatchIn(it) }).joinToString(", ")
+    (listOf("Casual everyday snapshot of a person in their twenties wearing an oversized hoodie") +
+        description.split(',', '.', ';').map { it.trim() }.filter { it.isNotEmpty() && !TOUCHY.containsMatchIn(it) && !EXPLICIT.containsMatchIn(it) }).joinToString(", ")

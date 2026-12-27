@@ -370,6 +370,10 @@ class ZeroChatVM(
         }
     }
 
+    fun savePhoto(bubble: ChatBubble, picture: String, done: (Boolean) -> Unit) {
+        bubble.image?.let { photos.save(File(it.removePrefix("file://")), picture, done) }
+    }
+
     fun loadPhoto(bubble: ChatBubble) = loadPhoto(bubble.photo, bubble.image, again = true)
 
     private fun loadPhoto(photo: String?, image: String?, again: Boolean) {
