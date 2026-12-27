@@ -111,6 +111,7 @@ internal interface ZeroChatActions {
     fun typing() = Unit
     fun dictate() = Unit
     fun pickImages() = Unit
+    fun pasteImage(image: android.net.Uri, done: () -> Unit) = Unit
     fun takePhoto() = Unit
     fun pickFiles() = Unit
     fun removeAttachment(part: UIMessagePart) = Unit
@@ -461,23 +462,25 @@ private fun InputArea(
                             panel = Panel.EMOJI
                         }
                     }
-                    BasicTextField(
-                        value = text,
-                        onValueChange = {
-                            if (it.text != text.text) actions.typing()
-                            onText(it)
-                        },
-                        textStyle = zeroStyle(16.5.sp, zero.text).copy(lineHeight = 22.sp),
-                        cursorBrush = SolidColor(zero.accent),
-                        maxLines = 6,
-                        modifier = Modifier.weight(1f).padding(vertical = 13.dp).focusRequester(focus),
-                        decorationBox = { field ->
-                            Box {
-                                if (text.text.isEmpty()) ZText("Message", 16.5.sp, color = zero.secondary)
-                                field()
-                            }
-                        },
-                    )
+                    Box(Modifier.weight(1f)) { ImagePaste(actions::pasteImage) {
+                        BasicTextField(
+                            value = text,
+                            onValueChange = {
+                                if (it.text != text.text) actions.typing()
+                                onText(it)
+                            },
+                            textStyle = zeroStyle(16.5.sp, zero.text).copy(lineHeight = 22.sp),
+                            cursorBrush = SolidColor(zero.accent),
+                            maxLines = 6,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 13.dp).focusRequester(focus),
+                            decorationBox = { field ->
+                                Box {
+                                    if (text.text.isEmpty()) ZText("Message", 16.5.sp, color = zero.secondary)
+                                    field()
+                                }
+                            },
+                        )
+                    } }
                     BarIcon(ZeroIcons.Attach, "Attach", tint = zero.secondary) {
                         keyboard?.hide()
                         panel = if (panel == Panel.ATTACH) Panel.NONE else Panel.ATTACH

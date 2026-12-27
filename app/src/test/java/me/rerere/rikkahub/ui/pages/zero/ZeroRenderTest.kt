@@ -27,6 +27,9 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.test.core.app.ApplicationProvider
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
 import me.rerere.rikkahub.data.model.Avatar
 import me.rerere.rikkahub.ui.hooks.PremiumHaptics
 import me.rerere.rikkahub.ui.theme.LocalDarkMode
@@ -114,6 +117,8 @@ class ZeroRenderTest {
 
     @Test
     fun chatPhoto() {
+        // Another test may have left the real app's loader behind, which needs the app running.
+        SingletonImageLoader.setUnsafe(ImageLoader(ApplicationProvider.getApplicationContext<Application>()))
         val file = File.createTempFile("photo", ".png")
         val picture = Bitmap.createBitmap(600, 800, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF7788CC.toInt()) }
         file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }

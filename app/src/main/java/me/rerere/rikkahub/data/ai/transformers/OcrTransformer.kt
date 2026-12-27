@@ -57,7 +57,7 @@ internal fun buildImageOcrPrompt(content: String): String {
 
 internal fun isOcrConfigured(settings: Settings): Boolean {
     val model = settings.findModelById(settings.ocrModelId) ?: return false
-    return Modality.IMAGE in model.inputModalities && model.findProvider(settings.providers) != null
+    return model.findProvider(settings.providers) != null
 }
 
 internal fun shouldSilentlyPreloadImageForOcrFallback(
@@ -163,7 +163,7 @@ object OcrTransformer : InputMessageTransformer, KoinComponent {
             }
 
             val settings = get<SettingsStore>().settingsFlow.value
-            val model = settings.findModelById(settings.ocrModelId)?.takeIf { Modality.IMAGE in it.inputModalities } ?: return OcrExecutionResult(
+            val model = settings.findModelById(settings.ocrModelId) ?: return OcrExecutionResult(
                 promptText = null,
                 status = OcrStatus.UNAVAILABLE,
             )

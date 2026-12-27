@@ -69,7 +69,7 @@ fun ZeroChatPage(target: ChatRouteTarget) {
     var dialog by remember { mutableStateOf<ChatDialog?>(null) }
     var deleting by remember { mutableStateOf<List<ChatBubble>>(emptyList()) }
 
-    fun import(uris: List<Uri>) {
+    fun import(uris: List<Uri>, done: () -> Unit = {}) {
         if (uris.isEmpty()) return
         scope.launch {
             runCatching { withContext(Dispatchers.IO) { context.prepareImportedPickerFiles(uris, isWorkspaceEnabled = false).also { it.imageUris.forEach(::shrinkPhoto) } } }
@@ -79,6 +79,7 @@ fun ZeroChatPage(target: ChatRouteTarget) {
                     if (refused.isNotEmpty()) toaster.show("Couldn't add ${refused.joinToString()}", ToastType.Warning)
                 }
                 .onFailure { toaster.show("Couldn't add that file", ToastType.Error) }
+            done()
         }
     }
 
@@ -164,6 +165,7 @@ fun ZeroChatPage(target: ChatRouteTarget) {
                 }
             }
 
+            override fun pasteImage(image: Uri, done: () -> Unit) = import(listOf(image), done)
             override fun pickImages() =
                 gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
 
