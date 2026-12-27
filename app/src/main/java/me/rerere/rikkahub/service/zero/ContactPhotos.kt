@@ -10,22 +10,15 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.put
 import me.rerere.ai.provider.ImageGenerationParams
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.ui.ImageAspectRatio
-import me.rerere.common.http.jsonArrayOrNull
-import me.rerere.common.http.jsonObjectOrNull
-import me.rerere.common.http.jsonPrimitiveOrNull
 import me.rerere.common.platform.PlatformHttpClient
 import me.rerere.common.platform.PlatformHttpRequest
 import me.rerere.rikkahub.data.datastore.SecretKeyManager
 import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
-import me.rerere.rikkahub.utils.JsonInstant
 import java.io.File
 import java.security.MessageDigest
 import kotlin.io.encoding.Base64
@@ -46,6 +39,7 @@ internal fun photoPrompt(look: String?): String = """
     - Send one when they ask for a pic. Now and then send one unasked when it fits. One per reply. Text around it like a person would, and don't describe the photo in your texts.
     - The description goes to an image generator that knows nothing about you. In English, 30 to 60 words, on one line: the kind of photo (mirror selfie, blurry snapshot, picture of a desk), then how you look (adult age, hair, face, build, style), then clothes, what you're doing, the place and the light. Fit it to what you two are talking about.
     - Look the same in every photo. Reuse the appearance from your earlier [pic: ...] lines.${look?.let { "\n    - This is how you look: $it" }.orEmpty()}
+    - Keep the wording plain and innocent, since a filter reads it: say what they wear, and leave out bodies, skin, beds and sleepwear. For "just woke up", write messy hair, an oversized hoodie and morning light.
     - Everyone in it is an adult, clothed, and invented. Never put names, or anything private about the person you're texting, in the description.
     - Their own photos arrive as pictures, never as [pic: ...] lines.
     </photos>
@@ -107,7 +101,10 @@ class ContactPhotos(
             try {
                 val bytes = when (source) {
                     PhotoSource.OWN_MODEL -> ownModel(description)
-                    PhotoSource.POLLINATIONS -> pollinations(description)
+                    PhotoSource.POLLINATIONS -> PollinationsPhotos(client).create(
+                        secrets.getPhotoKey(source.name) ?: error("Add your free Pollinations key in Settings, Photos from contacts"),
+                        description,
+                    )
                     else -> horde.create(description) { note -> states.update { it + (file.name to PhotoState(true, note)) } }
                 }
                 file.parentFile?.mkdirs()
@@ -124,34 +121,6 @@ class ContactPhotos(
     }
 
     fun setKey(source: PhotoSource, key: String) = secrets.setPhotoKey(source.name, key)
-
-    /** An OpenAI-style picture API. https://gen.pollinations.ai/docs */
-    private suspend fun pollinations(description: String): ByteArray {
-        val key = secrets.getPhotoKey(PhotoSource.POLLINATIONS.name) ?: error("Add your free Pollinations key in Settings, Photos from contacts")
-        val body = buildJsonObject {
-            put("prompt", description)
-            put("model", "black-forest-labs/flux.1-schnell")
-            put("size", "832x1216")
-            put("safe", "sexual")
-        }
-        val response = client.execute(
-            PlatformHttpRequest(
-                method = "POST", url = "https://gen.pollinations.ai/v1/images/generations",
-                headers = mapOf("Authorization" to "Bearer $key"),
-                body = body.toString().encodeToByteArray(), mediaType = "application/json",
-            )
-        )
-        when (response.statusCode) {
-            in 200..299 -> Unit
-            401, 403 -> error("Pollinations didn't accept your key")
-            402 -> error("Your Pollinations credit is used up")
-            else -> error("Pollinations error ${response.statusCode}")
-        }
-        val image = JsonInstant.parseToJsonElement(response.body.decodeToString()).jsonObjectOrNull
-            ?.get("data")?.jsonArrayOrNull?.firstOrNull()?.jsonObjectOrNull
-        image?.get("b64_json")?.jsonPrimitiveOrNull?.contentOrNull?.let { return Base64.Mime.decode(it) }
-        return client.download(image?.get("url")?.jsonPrimitiveOrNull?.contentOrNull ?: error("Pollinations sent no photo"))
-    }
 
     fun remove(files: List<File>) {
         if (files.isNotEmpty()) scope.launch(Dispatchers.IO) { files.forEach { it.delete() } }

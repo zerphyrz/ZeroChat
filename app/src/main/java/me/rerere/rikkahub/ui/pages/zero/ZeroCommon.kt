@@ -88,8 +88,10 @@ internal fun ZText(
     modifier: Modifier = Modifier,
     weight: FontWeight = FontWeight.Normal,
     maxLines: Int = 1,
+    align: androidx.compose.ui.text.style.TextAlign? = null,
 ) = Text(
     text = text,
+    textAlign = align,
     modifier = modifier,
     maxLines = maxLines,
     overflow = TextOverflow.Ellipsis,

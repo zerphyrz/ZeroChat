@@ -92,6 +92,28 @@ class ContactPhotosTest {
         assertTrue(horde.seen.filter { "/generate/" in it.url }.all { it.headers["apikey"] == "mine" })
     }
 
+    private val blocked = 400 to """{"status":400,"success":false,"error":{"code":"content_blocked","message":"Request blocked by safety filter: sexual"}}"""
+
+    @Test
+    fun pollinationsTriesPlainerWordsWhenTheFilterTrips() = runTest {
+        var posts = 0
+        val server = Horde { if (++posts == 1) blocked else 200 to """{"data":[{"b64_json":"UElD"}]}""" }
+        val photo = PollinationsPhotos(server).create("sk_test", "Sleepy selfie in bed, black bob, morning light")
+        assertArrayEquals("PIC".encodeToByteArray(), photo)
+        val second = server.seen.last().body!!.decodeToString()
+        assertTrue(second, "black bob, morning light" in second && "in bed" !in second && "\"safe\":\"sexual\"" in second)
+    }
+
+    @Test
+    fun pollinationsSaysWhatWentWrong() = runTest {
+        suspend fun problem(answer: Pair<Int, String>) =
+            runCatching { PollinationsPhotos(Horde { answer }).create("sk_test", "a desk") }.exceptionOrNull()?.message
+        assertEquals("The photo filter said no to this one. Ask for a different pic", problem(blocked))
+        assertEquals("Pollinations 400: Invalid parameters", problem(400 to """{"error":{"code":"BAD_REQUEST","message":"Invalid parameters"}}"""))
+        assertEquals("Pollinations didn't accept your key", problem(401 to "{}"))
+        assertEquals("Pollinations 502: no reason given", problem(502 to "<html>"))
+    }
+
     @Test
     fun photosGetTheirOwnBubble() {
         assertEquals(listOf("fine", "[pic: mirror selfie, goth]", "happy now"), splitIntoBubbles("fine [pic: mirror selfie, goth] happy now"))

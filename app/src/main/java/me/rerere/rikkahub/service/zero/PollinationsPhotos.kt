@@ -1,0 +1,71 @@
+package me.rerere.rikkahub.service.zero
+
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import me.rerere.common.http.jsonArrayOrNull
+import me.rerere.common.http.jsonObjectOrNull
+import me.rerere.common.http.jsonPrimitiveOrNull
+import me.rerere.common.platform.PlatformHttpClient
+import me.rerere.common.platform.PlatformHttpRequest
+import me.rerere.rikkahub.utils.JsonInstant
+import kotlin.io.encoding.Base64
+
+/** An OpenAI-style picture API with a free key. https://gen.pollinations.ai/docs */
+internal class PollinationsPhotos(private val client: PlatformHttpClient) {
+    private class Blocked : Exception("The photo filter said no to this one. Ask for a different pic")
+
+    /** The filter also trips over harmless words such as "in bed", so a blocked photo gets one plainer try. */
+    suspend fun create(key: String, description: String): ByteArray = try {
+        request(key, description)
+    } catch (_: Blocked) {
+        request(key, plainer(description))
+    }
+
+    private suspend fun request(key: String, description: String): ByteArray {
+        val body = buildJsonObject {
+            put("prompt", description)
+            put("model", "black-forest-labs/flux.1-schnell")
+            put("size", "832x1216")
+            put("safe", "sexual")
+        }
+        val response = client.execute(
+            PlatformHttpRequest(
+                method = "POST", url = "https://gen.pollinations.ai/v1/images/generations",
+                headers = mapOf("Authorization" to "Bearer $key"),
+                body = body.toString().encodeToByteArray(), mediaType = "application/json",
+            )
+        )
+        val json = runCatching { JsonInstant.parseToJsonElement(response.body.decodeToString()).jsonObjectOrNull }.getOrNull()
+        if (response.statusCode !in 200..299) {
+            val problem = json?.get("error")?.jsonObjectOrNull
+            val message = problem.text("message")
+            if (problem.text("code") == "content_blocked" || message.orEmpty().contains("blocked by safety", true)) throw Blocked()
+            error(
+                when (response.statusCode) {
+                    401 -> "Pollinations didn't accept your key"
+                    402 -> "Pollinations: ${message ?: "your credit is used up"}"
+                    else -> "Pollinations ${response.statusCode}: ${message ?: "no reason given"}"
+                }
+            )
+        }
+        val image = json?.get("data")?.jsonArrayOrNull?.firstOrNull()?.jsonObjectOrNull
+        image.text("b64_json")?.let { return Base64.Mime.decode(it) }
+        return client.download(image.text("url") ?: error("Pollinations sent no photo"))
+    }
+
+    private fun JsonObject?.text(name: String) = this?.get(name)?.jsonPrimitiveOrNull?.contentOrNull
+}
+
+private val TOUCHY = Regex(
+    """\b(bed\w*|blankets?|sheets?|pillows?|sleep\w*|asleep|woke|wak\w+|pajamas?|pyjamas?|nightgown|lingerie|bra|underwear|tank|crop|tight|""" +
+        """skin|bare|body|curv\w*|chest|cleavage|legs?|thighs?|shoulders?|lips?|lying|laying|shower|bath\w*|towel|sexy|seductive|sensual|flirt\w*|intimate|""" +
+        """hot|choker|corset|fishnets?|leather)\b""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** Keeps the harmless parts of a description and dresses the person in something plain. */
+internal fun plainer(description: String): String =
+    (listOf("Casual everyday snapshot of an adult wearing an oversized hoodie") +
+        description.split(',', '.', ';').map { it.trim() }.filter { it.isNotEmpty() && !TOUCHY.containsMatchIn(it) }).joinToString(", ")

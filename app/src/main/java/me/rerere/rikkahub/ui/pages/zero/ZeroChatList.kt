@@ -60,6 +60,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -387,9 +388,9 @@ private fun ImageContent(
                     if (state?.loading == true) {
                         CircularProgressIndicator(Modifier.size(38.dp), color = zero.secondary, strokeWidth = 2.5.dp)
                     } else {
-                        ZText(if (state != null) "Photo didn't send. Tap to try again" else "Tap to load photo", 14.sp, color = zero.text, maxLines = 2)
+                        ZText(if (state != null) "Photo didn't send. Tap to try again" else "Tap to load photo", 14.sp, color = zero.text, maxLines = 2, align = TextAlign.Center)
                     }
-                    state?.note?.let { ZText(it, 13.sp, color = zero.secondary, maxLines = 5) }
+                    state?.note?.let { ZText(it, 13.sp, color = zero.secondary, maxLines = 5, align = TextAlign.Center) }
                 }
             }
         } else AsyncImage(
