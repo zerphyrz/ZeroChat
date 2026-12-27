@@ -109,7 +109,7 @@ class ZeroHomeVM(
             val head = latest[contact.id]
             val name = contact.name.ifBlank { "Zero" }
             val id = contact.id.toString()
-            val preview = head?.let { preview(it, name, local.textLikeAPerson) }
+            val preview = head?.let { preview(it, name, local.splits(contact.id)) }
             val waiting = head?.let { outbox[it.id] }.orEmpty()
             val bubbles = preview?.bubbles.orEmpty() +
                 buildBubbles(emptyList(), name, waiting, split = false, replying = false, shown = { null })

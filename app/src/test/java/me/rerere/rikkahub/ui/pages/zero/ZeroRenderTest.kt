@@ -131,6 +131,25 @@ class ZeroRenderTest {
     }
 
     @Test
+    fun chatRoleplay() {
+        val state = chat().copy(
+            pinnedKey = null, roleplay = true,
+            bubbles = listOf(
+                bubble(true, "*pushes the door open, dripping wet* you're still open?"),
+                bubble(false, "*She doesn't look up from the record she's cleaning.* Depends. You buying, or just dripping on my floor?\n\n*A towel lands on the counter between you.* There. Don't say I never did anything for you."),
+            ),
+        )
+        render("chat_roleplay") { ZeroChatScreen(state, TextFieldValue(""), {}, emptyList(), object : ZeroChatActions {}) }
+    }
+
+    @Test
+    fun roleplayRepliesStayInOneBubble() {
+        val reply = me.rerere.ai.ui.UIMessage.assistant("*She waves.* Hey.\n\n*A pause.* Sit.\n[pic: a record sto")
+        val bubbles = buildBubbles(listOf(reply), "Lilith", emptyList(), split = false, replying = false) { null }
+        org.junit.Assert.assertEquals(listOf("*She waves.* Hey.\n\n*A pause.* Sit."), bubbles.map { it.text })
+    }
+
+    @Test
     fun chatPhoto() {
         // Another test may have left the real app's loader behind, which needs the app running.
         SingletonImageLoader.setUnsafe(ImageLoader(ApplicationProvider.getApplicationContext<Application>()))

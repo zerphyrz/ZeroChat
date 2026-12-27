@@ -70,6 +70,8 @@ data class ZeroChatUiState(
     val disappearingSeconds: Long = 0,
     val theme: Int = 0,
     val textLikeAPerson: Boolean = true,
+    val roleplay: Boolean = false,
+    val scene: String = "",
     val thinks: Boolean = false,
     val textsFirst: Boolean = false,
     val replyLength: ReplyLength = ReplyLength.NATURAL,
@@ -128,10 +130,10 @@ class ZeroChatVM(
         store.state,
     ) { (contact, messages), live, outbox, reveal, local ->
         val busy = live.replying || live.generating
-        val hidden = nextHidden(messages, live.generating, reveal, local.textLikeAPerson) != null
+        val hidden = nextHidden(messages, live.generating, reveal, local.splits(contact.id)) != null
         val last = messages.lastOrNull()
         val bubbles = if (!live.loaded) emptyList() else buildBubbles(
-            messages, contact.name.ifBlank { "Zero" }, outbox, local.textLikeAPerson, replying = live.replying,
+            messages, contact.name.ifBlank { "Zero" }, outbox, local.splits(contact.id), replying = live.replying,
             shown = reveal::count,
         )
         ZeroChatUiState(
@@ -148,6 +150,8 @@ class ZeroChatVM(
             disappearingSeconds = local.disappearingSeconds[chatKey] ?: 0,
             theme = local.chatTheme,
             textLikeAPerson = local.textLikeAPerson,
+            roleplay = local.roleplays(contact.id),
+            scene = local.scenes[contact.id.toString()].orEmpty(),
             thinks = contact.thinkingBudget != 0,
             replyLength = local.replyLength,
             photoSource = local.photoSource,
@@ -273,7 +277,7 @@ class ZeroChatVM(
 
     fun delete(bubbles: List<ChatBubble>) {
         viewModelScope.launch {
-            val split = store.state.value.textLikeAPerson
+            val split = store.state.value.splits(conversation.value.assistantId)
             val before = conversation.value
             val after = before.withoutBubbles(bubbles, split)
             // Remaining bubbles of a shortened message move up, so their count has to follow.
@@ -381,6 +385,22 @@ class ZeroChatVM(
     fun setPhotoSource(source: PhotoSource) = updateLocal { it.copy(photoSource = source) }
     fun setReplyLength(length: ReplyLength) = updateLocal { it.copy(replyLength = length) }
 
+    /** Everything on screen was already read, so switching how it is cut up must not hide any of it. */
+    fun setRoleplay(on: Boolean, scene: String? = null) {
+        reveal.update { it.copy(known = it.known + conversation.value.currentMessages.map { m -> m.id }) }
+        val contact = conversation.value.assistantId.toString()
+        updateLocal {
+            it.copy(
+                roleplay = if (on) it.roleplay + contact else it.roleplay - contact,
+                scenes = when {
+                    scene == null -> it.scenes
+                    scene.isBlank() -> it.scenes - contact
+                    else -> it.scenes + (contact to scene.trim())
+                },
+            )
+        }
+    }
+
     fun toggleTexting() = updateLocal { it.copy(textLikeAPerson = !it.textLikeAPerson) }
     fun setDisappearing(seconds: Long) = updateLocal {
         it.copy(
@@ -394,12 +414,12 @@ class ZeroChatVM(
     /** Hands out new reply bubbles one at a time, at the speed someone could have typed them. */
     private suspend fun revealReplies() {
         var last = System.currentTimeMillis()
-        val waiting = combine(chat, live, reveal, store.state) { (_, messages), live, reveal, local ->
-            nextHidden(messages, live.generating, reveal, local.textLikeAPerson)
+        val waiting = combine(chat, live, reveal, store.state) { (contact, messages), live, reveal, local ->
+            nextHidden(messages, live.generating, reveal, local.splits(contact.id))
         }
         while (true) {
             val (message, piece) = waiting.filterNotNull().first()
-            val wait = if (store.state.value.textLikeAPerson) typingDelayMillis(piece.text) else 0
+            val wait = if (store.state.value.splits(conversation.value.assistantId)) typingDelayMillis(piece.text) else 0
             delay((last + wait - System.currentTimeMillis()).coerceIn(0, wait))
             reveal.update { it.copy(shown = it.shown + (message to (it.shown[message] ?: 0) + 1)) }
             last = System.currentTimeMillis()
@@ -413,8 +433,8 @@ class ZeroChatVM(
             if (message.role != MessageRole.ASSISTANT) return@forEachIndexed
             val count = reveal.count(message) ?: return@forEachIndexed
             val pieces = message.bubblePieces(split)
-            // The last piece may still be growing.
-            val ready = if (generating && index == messages.lastIndex) pieces.size - 1 else pieces.size
+            // The last piece may still be growing. One long message is shown while it grows instead.
+            val ready = if (split && generating && index == messages.lastIndex) pieces.size - 1 else pieces.size
             if (count < ready) return message.id to pieces[count]
         }
         return null

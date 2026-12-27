@@ -106,8 +106,12 @@ internal fun UIMessage.bubblePieces(split: Boolean): List<BubblePiece> = buildLi
     }
 }
 
+/** A photo or reaction line that is still being written. */
+private val UNFINISHED_TAG = Regex("""\[(?:pic|react):[^]]*$""", RegexOption.IGNORE_CASE)
+
 private fun textSegments(text: String, assistant: Boolean, split: Boolean): List<String> = when {
     !assistant -> listOf(text.trim()).filter { it.isNotEmpty() }
+    !split && UNFINISHED_TAG.containsMatchIn(text) -> textSegments(UNFINISHED_TAG.replace(text, ""), true, false)
     !split && isolatePhotos(text) != text -> isolatePhotos(text).lines().fold(mutableListOf(StringBuilder())) { blocks, line ->
         if (photoIn(line) != null) blocks += listOf(StringBuilder(line), StringBuilder()) else blocks.last().append(line).append('\n')
         blocks

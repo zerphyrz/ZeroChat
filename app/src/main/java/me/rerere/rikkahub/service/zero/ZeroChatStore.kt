@@ -45,9 +45,17 @@ data class ZeroChatState(
     val photoSource: PhotoSource = PhotoSource.FREE,
     /** What each contact looks like in photos, in the user's words. */
     val looks: Map<String, String> = emptyMap(),
+    /** Contacts that write scenes instead of texts, and where each story starts. */
+    val roleplay: Set<String> = emptySet(),
+    val scenes: Map<String, String> = emptyMap(),
     val chatTheme: Int = 0,
     val drafts: Map<String, String> = emptyMap(),
-)
+) {
+    fun roleplays(contact: Uuid): Boolean = contact.toString() in roleplay
+
+    /** Whether this contact's replies arrive as separate bubbles. */
+    fun splits(contact: Uuid): Boolean = textLikeAPerson && !roleplays(contact)
+}
 
 class ZeroChatStore(context: Context) {
     private val prefs = context.getSharedPreferences("zero_chat", Context.MODE_PRIVATE)
@@ -84,9 +92,15 @@ class ZeroChatStore(context: Context) {
     /** Adds the texting style and the user's shared thought to the contact used for a request. */
     fun decorate(assistant: Assistant, modelId: String = ""): Assistant {
         val current = state.value
+        val roleplay = current.roleplays(assistant.id)
         val extras = buildList {
-            if (current.textLikeAPerson) add(TEXTING_STYLE_PROMPT)
-            current.replyLength.prompt?.let(::add)
+            if (roleplay) {
+                add(ROLEPLAY_PROMPT)
+                current.scenes[assistant.id.toString()]?.let { add(scenePrompt(it.replace("{", "(").replace("}", ")"))) }
+            } else if (current.textLikeAPerson) {
+                add(TEXTING_STYLE_PROMPT)
+            }
+            current.replyLength.prompt(roleplay)?.let(::add)
             if (current.photoSource != PhotoSource.OFF) {
                 add(photoPrompt(current.looks[assistant.id.toString()]?.replace("{", "(")?.replace("}", ")")))
             }
@@ -97,7 +111,7 @@ class ZeroChatStore(context: Context) {
             // Last, so it wins over the persona and the texting style.
             coreInstructions()?.let(::add)
         }
-        val flat = current.textLikeAPerson && modelId.contains("deepseek", ignoreCase = true) &&
+        val flat = (roleplay || current.textLikeAPerson) && modelId.contains("deepseek", ignoreCase = true) &&
             (assistant.temperature == null || assistant.temperature == 1f)
         return assistant.copy(
             temperature = if (flat) LIVELY_TEMPERATURE else assistant.temperature,

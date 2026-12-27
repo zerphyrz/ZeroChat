@@ -50,7 +50,7 @@ import org.koin.core.parameter.parametersOf
 import java.io.File
 import kotlin.uuid.Uuid
 
-private enum class ChatDialog { DISAPPEARING, THEME, CLEAR, DELETE_CHAT, LENGTH, LOOK, PHOTOS }
+private enum class ChatDialog { DISAPPEARING, THEME, CLEAR, DELETE_CHAT, LENGTH, LOOK, PHOTOS, SCENE }
 
 internal val DISAPPEARING = listOf(
     Choice(0L, "Off"), Choice(86_400L, "24 hours"), Choice(604_800L, "7 days"), Choice(7_776_000L, "90 days"),
@@ -134,6 +134,8 @@ fun ZeroChatPage(target: ChatRouteTarget) {
             override fun toggleTexting() = vm.toggleTexting()
             override fun toggleThinking() = vm.toggleThinking()
             override fun toggleTextsFirst() = vm.toggleTextsFirst()
+            override fun toggleRoleplay() { if (vm.state.value.roleplay) vm.setRoleplay(false) else dialog = ChatDialog.SCENE }
+            override fun editScene() { dialog = ChatDialog.SCENE }
             override fun chooseLength() { dialog = ChatDialog.LENGTH }
             override fun describeLook() { dialog = ChatDialog.LOOK }
             override fun loadPhoto(bubble: ChatBubble) {
@@ -221,6 +223,11 @@ fun ZeroChatPage(target: ChatRouteTarget) {
         )
 
         ChatDialog.LENGTH -> ReplyLengthDialog(state.replyLength, { dialog = null }, vm::setReplyLength)
+        ChatDialog.SCENE -> TextDialog(
+            "Roleplay with ${state.name}", state.scene, "We meet at a gig in the rain…", confirm = if (state.roleplay) "Save" else "Start",
+            text = "They'll write scenes with *actions* and dialogue. Where does the story start? You can leave it empty.",
+            onDismiss = { dialog = null }, onConfirm = { vm.setRoleplay(true, it) },
+        )
         ChatDialog.PHOTOS -> PhotoSourceDialog(state.photoSource, { dialog = null }, vm::setPhotoSource, vm::setPhotoKey)
         ChatDialog.LOOK -> TextDialog(
             "How ${state.name} looks", state.look, "Goth girl, 25, black bob…", onDismiss = { dialog = null }, onConfirm = vm::setLook,

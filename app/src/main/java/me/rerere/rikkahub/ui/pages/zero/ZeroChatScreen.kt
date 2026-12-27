@@ -102,6 +102,8 @@ internal interface ZeroChatActions {
     fun toggleThinking() = Unit
     fun toggleTextsFirst() = Unit
     fun chooseLength() = Unit
+    fun toggleRoleplay() = Unit
+    fun editScene() = Unit
     fun describeLook() = Unit
     fun loadPhoto(bubble: ChatBubble) = Unit
     fun stop() = Unit
@@ -271,7 +273,8 @@ private fun ChatBar(state: ZeroChatUiState, actions: ZeroChatActions, onSearch: 
                 if (state.typing) ZeroMenuItem("Stop typing", onClick = act(actions::stop))
                 ZeroMenuItem("Core instructions", onClick = act(actions::openCoreInstructions))
                 ZeroMenuItem("Past chats", onClick = act(actions::openPastChats))
-                ZeroMenuItem("Text like a person", trailing = check.takeIf { state.textLikeAPerson }, onClick = act(actions::toggleTexting))
+                if (state.roleplay) ZeroMenuItem("Scene", onClick = act(actions::editScene))
+                else ZeroMenuItem("Text like a person", trailing = check.takeIf { state.textLikeAPerson }, onClick = act(actions::toggleTexting))
                 ZeroMenuItem("Reply length", onClick = act(actions::chooseLength))
                 ZeroMenuItem("Look in photos", onClick = act(actions::describeLook))
                 ZeroMenuItem("Texts me first", trailing = check.takeIf { state.textsFirst }, onClick = act(actions::toggleTextsFirst))
@@ -290,6 +293,11 @@ internal fun ChatMenuItems(
 ) {
     ZeroMenuItem("New chat", onClick = act(actions::newChat))
     ZeroMenuDivider()
+    ZeroMenuItem(
+        "Roleplay mode",
+        trailing = if (state.roleplay) ({ Icon(Icons.Rounded.Check, "On", tint = zero.accent, modifier = Modifier.size(20.dp)) }) else null,
+        onClick = act(actions::toggleRoleplay),
+    )
     ZeroMenuItem("View contact", onClick = act(actions::openContact))
     ZeroMenuItem("Search", onClick = act(onSearch))
     ZeroMenuItem("Media, links and docs", onClick = act(actions::openMedia))

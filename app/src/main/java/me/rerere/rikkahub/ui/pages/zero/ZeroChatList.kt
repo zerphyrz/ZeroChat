@@ -326,9 +326,10 @@ private fun Bubble(
             else -> {
                 val link = if (zero.accent.green > 0.7f) Color(0xFF53BDEB) else Color(0xFF027EB5)
                 var full by rememberSaveable(bubble.key) { mutableStateOf(false) }
-                val shown = if (full) body else collapsed(body)
-                val text = remember(shown, link) {
-                    if (shown.length == body.length) formatMessage(body, link) else buildAnnotatedString {
+                val narration = metaColor.takeIf { state.roleplay }
+                val shown = if (full || state.roleplay) body else collapsed(body)
+                val text = remember(shown, link, narration) {
+                    if (shown.length == body.length) formatMessage(body, link, narration) else buildAnnotatedString {
                         append(formatMessage(shown, link))
                         append("… ")
                         withLink(LinkAnnotation.Clickable("more", TextLinkStyles(SpanStyle(color = link))) { full = true }) { append("Read more") }

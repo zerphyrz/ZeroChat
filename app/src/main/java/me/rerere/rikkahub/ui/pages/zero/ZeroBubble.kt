@@ -197,8 +197,12 @@ private val INLINE = Regex(
     """`([^`\n]+)`|\*\*(\S(?:[^\n]*?\S)?)\*\*|(?<![\w*])\*(\S(?:[^*\n]*?\S)?)\*(?![\w*])|(?<![\w_])_(\S(?:[^_\n]*?\S)?)_(?![\w_])|~{1,2}(\S(?:[^~\n]*?\S)?)~{1,2}|\[([^\]\n]+)]\((https?://[^\s)]+)\)|(https?://[^\s<>"]+[^\s<>".,;:!?)\]'])"""
 )
 
-/** Messenger formatting: *bold*, _italic_, ~strike~, `code` and links. */
-internal fun formatMessage(text: String, link: Color): AnnotatedString = buildAnnotatedString {
+/**
+ * Messenger formatting: *bold*, _italic_, ~strike~, `code` and links.
+ *
+ * @param narration in roleplay, the colour of *actions*, which are italic there.
+ */
+internal fun formatMessage(text: String, link: Color, narration: Color? = null): AnnotatedString = buildAnnotatedString {
     val linkStyle = TextLinkStyles(SpanStyle(color = link, textDecoration = TextDecoration.Underline))
     var cursor = 0
     for (match in INLINE.findAll(text)) {
@@ -208,7 +212,9 @@ internal fun formatMessage(text: String, link: Color): AnnotatedString = buildAn
         when {
             g[1] != null -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(g[1]!!.value) }
             g[2] != null -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(g[2]!!.value) }
-            g[3] != null -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(g[3]!!.value) }
+            g[3] != null -> withStyle(
+                if (narration != null) SpanStyle(color = narration, fontStyle = FontStyle.Italic) else SpanStyle(fontWeight = FontWeight.Bold)
+            ) { append(g[3]!!.value) }
             g[4] != null -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(g[4]!!.value) }
             g[5] != null -> withStyle(SpanStyle(textDecoration = TextDecoration.LineThrough)) { append(g[5]!!.value) }
             g[7] != null -> withLink(LinkAnnotation.Url(g[7]!!.value, linkStyle)) { append(g[6]!!.value) }
