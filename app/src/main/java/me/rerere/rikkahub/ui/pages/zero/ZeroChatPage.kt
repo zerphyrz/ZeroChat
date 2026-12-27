@@ -72,7 +72,7 @@ fun ZeroChatPage(target: ChatRouteTarget) {
     fun import(uris: List<Uri>) {
         if (uris.isEmpty()) return
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { context.prepareImportedPickerFiles(uris, isWorkspaceEnabled = false) } }
+            runCatching { withContext(Dispatchers.IO) { context.prepareImportedPickerFiles(uris, isWorkspaceEnabled = false).also { it.imageUris.forEach(::shrinkPhoto) } } }
                 .onSuccess { files ->
                     vm.attachments += files.imageUris.map { UIMessagePart.Image(it.toString()) } + files.documents
                     val refused = files.unsupportedFileNames + files.failedFileNames
@@ -131,6 +131,7 @@ fun ZeroChatPage(target: ChatRouteTarget) {
             override fun chooseTheme() { dialog = ChatDialog.THEME }
             override fun toggleTexting() = vm.toggleTexting()
             override fun toggleThinking() = vm.toggleThinking()
+            override fun toggleTextsFirst() = vm.toggleTextsFirst()
             override fun stop() = vm.stop()
             override fun clear() { dialog = ChatDialog.CLEAR }
             override fun deleteChat() { dialog = ChatDialog.DELETE_CHAT }

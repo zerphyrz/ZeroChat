@@ -112,6 +112,24 @@ class ZeroRenderTest {
     @Test
     fun chatDark() = render("chat") { ZeroChatScreen(chat(), TextFieldValue(""), {}, emptyList(), object : ZeroChatActions {}) }
 
+    @Test
+    fun chatPhoto() {
+        val file = File.createTempFile("photo", ".png")
+        val picture = Bitmap.createBitmap(600, 800, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF7788CC.toInt()) }
+        file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val state = chat().copy(
+            pinnedKey = null,
+            bubbles = listOf(
+                bubble(true, "im eepy lol").copy(reaction = "😂"),
+                bubble(false, "EEPY"),
+                bubble(true, "look at this guy, he fell asleep like this and refuses to move at all").copy(image = "file://${file.path}"),
+                bubble(true, "").copy(image = "file://${file.path}", reaction = "❤️"),
+                bubble(false, "HIS EAR"),
+            ),
+        )
+        render("chat_photo") { ZeroChatScreen(state, TextFieldValue(""), {}, emptyList(), object : ZeroChatActions {}) }
+    }
+
     private fun home() = ZeroHomeState(
         loaded = true,
         chats = listOf(

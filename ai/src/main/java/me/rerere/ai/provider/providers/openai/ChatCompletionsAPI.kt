@@ -65,6 +65,9 @@ import kotlin.uuid.Uuid
 
 private const val TAG = "ChatCompletionsAPI"
 private const val DEEPSEEK_HOST = "api.deepseek.com"
+
+/** DeepSeek models that think unless told not to, whoever hosts them. */
+private val SWITCHABLE_DEEPSEEK = Regex("deepseek-(v[4-9]|flash|pro)", RegexOption.IGNORE_CASE)
 private const val LEADING_ASSISTANT_COMPATIBILITY_USER_PROMPT =
     "Provider compatibility marker: the conversation begins with the assistant's next message. " +
         "This is not a real user message. Do not answer, quote, or infer user intent from this marker; " +
@@ -349,8 +352,9 @@ class ChatCompletionsAPI(
             if (providerSetting.shouldIncludePromptCacheKey(host) && !params.sessionId.isNullOrBlank()) {
                 put("prompt_cache_key", params.sessionId)
             }
+            val hasDeepSeekSwitch = host == DEEPSEEK_HOST || SWITCHABLE_DEEPSEEK.containsMatchIn(params.model.modelId)
             // DeepSeek has a real thinking switch, and would take the prefill for something it already said.
-            val processedMessages = if (!isVenice && host != DEEPSEEK_HOST &&
+            val processedMessages = if (!isVenice && !hasDeepSeekSwitch &&
                 params.model.abilities.contains(ModelAbility.REASONING) &&
                 ReasoningLevel.fromBudgetTokens(params.thinkingBudget) == ReasoningLevel.OFF) {
                 // If reasoning is OFF but it's a reasoning model, inject an empty think tag as an assistant prefill
@@ -483,7 +487,7 @@ class ChatCompletionsAPI(
                     "api.siliconflow.cn" -> {
                         // https://docs.siliconflow.cn/cn/userguide/capabilities/reasoning#3-1-api-%E5%8F%82%E6%95%B0
                         val modelId = params.model.modelId
-                        if(modelId.contains("DeepSeek-V3.1") || modelId.contains("GLM-4.5") || modelId.contains("Qwen3-8B")) {
+                        if(modelId.contains("DeepSeek-V3.1") || hasDeepSeekSwitch || modelId.contains("GLM-4.5") || modelId.contains("Qwen3-8B")) {
                             put("enable_thinking", level.isEnabled)
                         }
                     }
@@ -512,6 +516,11 @@ class ChatCompletionsAPI(
                     else -> {
                         // OpenAI 官方
                         // 支持 "none", "low", "medium", "high", "max"
+                        if (hasDeepSeekSwitch) {
+                            put("thinking", buildJsonObject {
+                                put("type", if (!level.isEnabled) "disabled" else "enabled")
+                            })
+                        }
                         if (level != ReasoningLevel.AUTO && level != ReasoningLevel.OFF) {
                             put("reasoning_effort", level.effort)
                         } else if (level == ReasoningLevel.OFF) {
@@ -519,6 +528,7 @@ class ChatCompletionsAPI(
                             // This acts as a Jinja template override for models like Qwen 3.5
                             put("chat_template_kwargs", buildJsonObject {
                                 put("enable_thinking", false)
+                                if (hasDeepSeekSwitch) put("thinking", false)
                             })
                             if (params.model.modelId.contains(Regex("gpt-5|gpt-4o|o[134]"))) {
                                 put("reasoning_effort", "none")

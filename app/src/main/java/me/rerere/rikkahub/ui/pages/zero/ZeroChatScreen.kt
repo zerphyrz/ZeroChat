@@ -100,6 +100,7 @@ internal interface ZeroChatActions {
     fun chooseTheme() = Unit
     fun toggleTexting() = Unit
     fun toggleThinking() = Unit
+    fun toggleTextsFirst() = Unit
     fun stop() = Unit
     fun clear() = Unit
     fun deleteChat() = Unit
@@ -267,6 +268,7 @@ private fun ChatBar(state: ZeroChatUiState, actions: ZeroChatActions, onSearch: 
                 ZeroMenuItem("Core instructions", onClick = act(actions::openCoreInstructions))
                 ZeroMenuItem("Past chats", onClick = act(actions::openPastChats))
                 ZeroMenuItem("Text like a person", trailing = check.takeIf { state.textLikeAPerson }, onClick = act(actions::toggleTexting))
+                ZeroMenuItem("Texts me first", trailing = check.takeIf { state.textsFirst }, onClick = act(actions::toggleTextsFirst))
                 ZeroMenuItem("Think before replying", trailing = check.takeIf { state.thinks }, onClick = act(actions::toggleThinking))
                 ZeroMenuDivider()
                 ZeroMenuItem("Clear chat", onClick = act(actions::clear))

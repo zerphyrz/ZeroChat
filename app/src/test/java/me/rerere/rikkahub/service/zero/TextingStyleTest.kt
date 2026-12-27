@@ -40,7 +40,23 @@ class TextingStyleTest {
 
     @Test
     fun typingDelayIsBounded() {
-        assertEquals(250L, typingDelayMillis(""))
-        assertEquals(900L, typingDelayMillis("x".repeat(500)))
+        assertEquals(100L, typingDelayMillis(""))
+        assertEquals(400L, typingDelayMillis("x".repeat(500)))
+    }
+
+    @Test
+    fun leakedLabelIsDroppedButTheWordIsNot() {
+        assertEquals(listOf("Hey you 🌙", "sup"), splitIntoBubbles("responseHey you 🌙\nsup"))
+        assertEquals(listOf("hey"), splitIntoBubbles("response\nhey"))
+        for (text in listOf("response time is bad", "responses pls", "response?")) assertEquals(listOf(text), splitIntoBubbles(text))
+    }
+
+    @Test
+    fun reactionsAreNotBubbles() {
+        assertEquals(listOf("stop it"), splitIntoBubbles("[react: 😂]\nstop it"))
+        assertEquals(emptyList<String>(), splitIntoBubbles("[react: ❤️]"))
+        assertEquals("❤️", reactionIn("[react: ❤️]"))
+        assertNull(reactionIn("[react: lol]"))
+        assertNull(reactionIn("hey"))
     }
 }

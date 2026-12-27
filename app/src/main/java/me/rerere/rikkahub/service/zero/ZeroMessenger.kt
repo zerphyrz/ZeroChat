@@ -119,9 +119,9 @@ class ZeroMessenger(
     }
 
     internal companion object {
-        const val SEND_PAUSE_MS = 450L
-        const val TYPING_PAUSE_MS = 1_500L
-        const val MAX_PAUSE_MS = 6_000L
+        const val SEND_PAUSE_MS = 200L
+        const val TYPING_PAUSE_MS = 1_200L
+        const val MAX_PAUSE_MS = 4_000L
     }
 }
 

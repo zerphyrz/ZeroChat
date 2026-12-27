@@ -32,6 +32,7 @@ import me.rerere.rikkahub.data.datastore.SettingsStore
 import me.rerere.rikkahub.data.datastore.findProvider
 import me.rerere.rikkahub.data.datastore.getCurrentAssistant
 import me.rerere.rikkahub.data.datastore.resolveConversationContext
+import me.rerere.rikkahub.data.model.SpontaneousMessageMode
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.AssistantAffectScope
 import me.rerere.rikkahub.data.model.Avatar
@@ -66,6 +67,7 @@ data class ZeroChatUiState(
     val theme: Int = 0,
     val textLikeAPerson: Boolean = true,
     val thinks: Boolean = false,
+    val textsFirst: Boolean = false,
 ) {
     val pinned: ChatBubble? get() = pinnedKey?.let { key -> bubbles.firstOrNull { it.key == key } }
 }
@@ -139,6 +141,7 @@ class ZeroChatVM(
             theme = local.chatTheme,
             textLikeAPerson = local.textLikeAPerson,
             thinks = contact.thinkingBudget != 0,
+            textsFirst = contact.enableSpontaneous,
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, ZeroChatUiState())
 
@@ -322,6 +325,18 @@ class ZeroChatVM(
         }
     }
 
+    /** Lets the contact start a conversation now and then; the schedule can be changed in the contact's settings. */
+    fun toggleTextsFirst() {
+        val contactId = conversation.value.assistantId
+        settingsStore.enqueueUpdate { settings ->
+            settings.copy(assistants = settings.assistants.map {
+                if (it.id == contactId) {
+                    it.copy(enableSpontaneous = !it.enableSpontaneous, spontaneousMessageMode = SpontaneousMessageMode.CONTINUE_ONLY)
+                } else it
+            })
+        }
+    }
+
     fun toggleTexting() = updateLocal { it.copy(textLikeAPerson = !it.textLikeAPerson) }
     fun setDisappearing(seconds: Long) = updateLocal {
         it.copy(
@@ -363,7 +378,7 @@ class ZeroChatVM(
 
     private fun answered(last: UIMessage): Boolean = when (last.role) {
         MessageRole.USER -> false
-        MessageRole.ASSISTANT -> last.bubblePieces(split = false).isNotEmpty()
+        MessageRole.ASSISTANT -> last.bubblePieces(split = false).isNotEmpty() || last.reaction() != null
         else -> false
     }
 

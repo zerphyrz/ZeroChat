@@ -11,6 +11,8 @@ import java.io.File
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
+private const val MAX_UNTOUCHED_BYTES = 1_500_000L
+
 class AndroidPlatformMediaEncoder : PlatformMediaEncoder {
     override fun encodeImage(url: String, withPrefix: Boolean): Result<String> = runCatching {
         when {
@@ -20,7 +22,8 @@ class AndroidPlatformMediaEncoder : PlatformMediaEncoder {
                     convertToJpeg(file)
                     println("File converted to JPEG format: ${file.absolutePath}")
                 }
-                if (file.guessMimeType().getOrNull() != "image/webp") {
+                // Rewriting a small file on every request only costs time, quality and the prompt cache.
+                if (file.length() > MAX_UNTOUCHED_BYTES && file.guessMimeType().getOrNull() != "image/webp") {
                     convertToJpeg(file)
                     println("File converted to JPEG format: ${file.absolutePath}")
                 }

@@ -72,6 +72,7 @@ import me.rerere.common.android.Logging
 import me.rerere.rikkahub.AppScope
 import me.rerere.rikkahub.data.ai.TOOL_RESULT_INJECT_USER_IMAGE_PARTS_KEY
 import me.rerere.rikkahub.data.ai.transformers.OcrTransformer
+import me.rerere.rikkahub.service.zero.modelForPhotos
 import me.rerere.rikkahub.service.assist.AssistScreenHolder
 import me.rerere.rikkahub.CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID
 import me.rerere.rikkahub.R
@@ -1635,7 +1636,7 @@ class ChatService(
         suppressCompletionNotification: Boolean = false,
         assistantRegeneration: AssistantRegenerationContext? = null,
     ) {
-        val settings = settingsStore.settingsFlow.first()
+        var settings = settingsStore.settingsFlow.first()
 
         // Track generation start time for tokens/sec calculation
         // Set on first token arrival to exclude TTFT (time to first token) from the calculation
@@ -1649,8 +1650,10 @@ class ChatService(
         runCatching {
             var conversation = normalizeConversation(getConversationFlow(conversationId).value)
             val conversationContext = settings.resolveConversationContext(conversation)
-            val assistant = zeroChatStore.decorate(conversationContext.assistant)
-            val model = conversationContext.chatModel ?: return
+            val chatModel = conversationContext.chatModel ?: return
+            val assistant = zeroChatStore.decorate(conversationContext.assistant, chatModel.modelId)
+            val (requestSettings, model) = settings.modelForPhotos(chatModel, conversation.currentMessages)
+            settings = requestSettings
 
             // reset suggestions
             updateConversation(conversationId, conversation.copy(chatSuggestions = emptyList()))
@@ -2679,6 +2682,10 @@ class ChatService(
         val contentPreview = if (locked) "New message" else me.rerere.rikkahub.service.zero
             .splitIntoBubbles(conversation.currentMessages.lastOrNull()?.toContentText().orEmpty())
             .joinToString("\n") { me.rerere.rikkahub.service.zero.parseBubble(it).body }
+            .ifEmpty {
+                me.rerere.rikkahub.service.zero.reactionIn(conversation.currentMessages.lastOrNull()?.toContentText().orEmpty())
+                    ?.let { "Reacted $it to your message" }.orEmpty()
+            }
         val notification =
             NotificationCompat.Builder(context, CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID)
                 .setContentTitle(contact?.name?.ifBlank { null }?.takeUnless { locked } ?: zeroChatStore.state.value.appName)

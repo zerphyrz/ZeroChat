@@ -58,10 +58,12 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
-import me.rerere.rikkahub.ui.components.richtext.ZoomableAsyncImage
+import me.rerere.rikkahub.ui.components.ui.ImagePreviewDialog
 import me.rerere.rikkahub.ui.hooks.HapticPattern
 import java.time.LocalDate
 import kotlin.math.roundToInt
+
+private val PHOTO_WIDTH = 252.dp
 
 internal sealed interface ChatRow {
     val key: String
@@ -242,8 +244,20 @@ private fun MessageRow(
             state, bubble, row.first, selecting, actions, onSelect, onQuote,
             Modifier
                 .align(if (bubble.mine) Alignment.CenterEnd else Alignment.CenterStart)
-                .offset { IntOffset(offset.value.roundToInt(), 0) },
+                .offset { IntOffset(offset.value.roundToInt(), 0) }
+                .padding(bottom = if (bubble.reaction != null) 21.dp else 0.dp),
         )
+        bubble.reaction?.let { emoji ->
+            Box(
+                Modifier
+                    .align(if (bubble.mine) Alignment.BottomEnd else Alignment.BottomStart)
+                    .padding(horizontal = 26.dp)
+                    .background(zero.background, CircleShape)
+                    .padding(1.5.dp)
+                    .background(zero.incoming, CircleShape)
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+            ) { ZText(emoji, 14.sp) }
+        }
     }
 }
 
@@ -271,7 +285,8 @@ private fun Bubble(
     Column(
         modifier
             .padding(start = if (mine) 60.dp else 10.dp, end = if (mine) 10.dp else 60.dp)
-            .widthIn(max = 322.dp)
+            // A caption wraps under its photo instead of stretching the bubble past it.
+            .widthIn(max = if (bubble.image != null) PHOTO_WIDTH + TAIL_WIDTH else 322.dp)
             .clip(BubbleShape(mine, first))
             .background(fill)
             .padding(start = if (mine) 0.dp else TAIL_WIDTH, end = if (mine) TAIL_WIDTH else 0.dp),
@@ -327,29 +342,26 @@ private fun ImageContent(
     selecting: Boolean, onSelect: (ChatBubble) -> Unit,
 ) {
     var ratio by remember(image) { mutableStateOf(1f) }
+    var viewing by remember { mutableStateOf(false) }
     Box {
-        val modifier = Modifier.width(252.dp).aspectRatio(ratio)
-        val description = bubble.text.ifBlank { "Photo" }
-        if (selecting) {
-            AsyncImage(
-                model = image, contentDescription = description,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = modifier.clickable { onSelect(bubble) },
-            )
-        } else {
-            ZoomableAsyncImage(
-                model = image, contentDescription = description, modifier = modifier,
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                onSizeResolved = { size ->
-                    if (size.isSpecifiedAndPositive()) ratio = (size.width / size.height).coerceIn(0.62f, 1.8f)
-                },
-            )
-        }
+        AsyncImage(
+            model = image, contentDescription = bubble.text.ifBlank { "Photo" },
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            onSuccess = { loaded ->
+                val size = loaded.painter.intrinsicSize
+                if (size.isSpecifiedAndPositive()) ratio = (size.width / size.height).coerceIn(0.62f, 1.8f)
+            },
+            modifier = Modifier.width(PHOTO_WIDTH).aspectRatio(ratio).combinedClickable(
+                onLongClick = { if (bubble.messageId != null) onSelect(bubble) },
+                onClick = { if (selecting) onSelect(bubble) else viewing = true },
+            ),
+        )
+        if (viewing) ImagePreviewDialog(images = listOf(image), onDismissRequest = { viewing = false })
         if (bubble.text.isEmpty()) {
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
-                    .width(252.dp)
+                    .width(PHOTO_WIDTH)
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
                     .padding(end = 12.dp, top = 18.dp, bottom = 6.dp),
                 contentAlignment = Alignment.CenterEnd,

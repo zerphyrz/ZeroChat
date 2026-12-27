@@ -78,7 +78,7 @@ class ZeroChatStore(context: Context) {
     }
 
     /** Adds the texting style and the user's shared thought to the contact used for a request. */
-    fun decorate(assistant: Assistant): Assistant {
+    fun decorate(assistant: Assistant, modelId: String = ""): Assistant {
         val current = state.value
         val extras = buildList {
             if (current.textLikeAPerson) add(TEXTING_STYLE_PROMPT)
@@ -89,7 +89,10 @@ class ZeroChatStore(context: Context) {
             // Last, so it wins over the persona and the texting style.
             coreInstructions()?.let(::add)
         }
+        val flat = current.textLikeAPerson && modelId.contains("deepseek", ignoreCase = true) &&
+            (assistant.temperature == null || assistant.temperature == 1f)
         return assistant.copy(
+            temperature = if (flat) LIVELY_TEMPERATURE else assistant.temperature,
             systemPrompt = (listOf(assistant.systemPrompt) + extras).filter { it.isNotBlank() }.joinToString("\n\n"),
             enableGenerativeUi = false, // the messenger has no surface to draw generated widgets on
         )

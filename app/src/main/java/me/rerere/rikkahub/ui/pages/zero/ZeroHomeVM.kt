@@ -274,5 +274,5 @@ internal fun newContact(name: String) = Assistant(
     name = name,
     temperature = 1f,
     enableTimeAwareness = true,
-    systemPrompt = "You are {{char}}. You are texting with {{user}}.",
+    systemPrompt = "You are {{char}}. You are texting with {{user}}, and the two of you know each other well.",
 )

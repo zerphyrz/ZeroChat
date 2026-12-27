@@ -8,7 +8,9 @@ import me.rerere.rikkahub.data.ai.tools.ASK_USER_TOOL_NAME
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.service.zero.OutgoingMessage
 import me.rerere.rikkahub.service.zero.parseBubble
+import me.rerere.rikkahub.service.zero.reactionIn
 import me.rerere.rikkahub.service.zero.splitIntoBubbles
+import me.rerere.rikkahub.service.zero.withoutLeakedLabel
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -34,6 +36,8 @@ data class ChatBubble(
     val file: BubbleFile? = null,
     val approval: BubbleApproval? = null,
     val delivery: Delivery? = null,
+    /** Emoji the contact put on this message. */
+    val reaction: String? = null,
 ) {
     /** One-line description used for quotes, the pinned bar, previews and copying. */
     val summary: String
@@ -62,7 +66,7 @@ internal fun UIMessage.bubblePieces(split: Boolean): List<BubblePiece> = buildLi
     val assistant = role == MessageRole.ASSISTANT
     parts.forEachIndexed { index, part ->
         when (part) {
-            is UIMessagePart.Text -> textSegments(part.text, assistant && split).forEachIndexed { segment, text ->
+            is UIMessagePart.Text -> textSegments(part.text, assistant, split).forEachIndexed { segment, text ->
                 val picture = MARKDOWN_IMAGE.matchEntire(text.trim()).takeIf { assistant }
                 add(
                     if (picture != null) {
@@ -93,11 +97,16 @@ internal fun UIMessage.bubblePieces(split: Boolean): List<BubblePiece> = buildLi
     }
 }
 
-private fun textSegments(text: String, split: Boolean): List<String> = when {
-    !split -> listOf(text.trim()).filter { it.isNotEmpty() }
+private fun textSegments(text: String, assistant: Boolean, split: Boolean): List<String> = when {
+    !assistant -> listOf(text.trim()).filter { it.isNotEmpty() }
+    !split -> listOf(withoutLeakedLabel(text).lineSequence().filterNot { it.isReactionLine() }.joinToString("\n").trim()).filter { it.isNotEmpty() }
     // A picture always gets its own bubble, even in the middle of a paragraph.
     else -> splitIntoBubbles(MARKDOWN_IMAGE.replace(text) { "\n\n${it.value}\n\n" })
 }
+
+private fun String.isReactionLine() = trimStart().startsWith("[react:", ignoreCase = true) && trimEnd().endsWith(']')
+
+internal fun UIMessage.reaction(): String? = parts.filterIsInstance<UIMessagePart.Text>().firstNotNullOfOrNull { reactionIn(it.text) }
 
 internal fun bubbleKey(messageId: Uuid, index: Int) = "$messageId#$index"
 
@@ -151,7 +160,13 @@ internal fun buildBubbles(
                 if (index < lastReply || replying) Delivery.READ else Delivery.SENT,
             )
 
-            MessageRole.ASSISTANT -> add(message, message.id, message.id, message.createdAt.epochMillis(), null)
+            MessageRole.ASSISTANT -> {
+                message.reaction()?.let { emoji ->
+                    val target = result.indexOfLast { it.mine }
+                    if (target >= 0) result[target] = result[target].copy(reaction = emoji)
+                }
+                add(message, message.id, message.id, message.createdAt.epochMillis(), null)
+            }
             else -> Unit
         }
     }

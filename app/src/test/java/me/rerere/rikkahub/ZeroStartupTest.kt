@@ -84,7 +84,8 @@ class ZeroStartupTest {
             val request = requests.first { "hello there" in it }
             assertTrue(request, "Stay furious." in request)
             assertTrue(request, "texting_style" in request)
-            assertTrue(request, Regex(""""enable_thinking"\s*:\s*false""").containsMatchIn(request))
+            assertTrue(request, Regex(""""thinking"\s*:\s*\{\s*"type"\s*:\s*"disabled"""").containsMatchIn(request))
+            assertTrue(request, "<think></think>" !in request)
             icon("Back").tap()
             text("Updates").tap()
             text("My status")
