@@ -2681,7 +2681,9 @@ class ChatService(
         val locked = zeroChatStore.isLocked(conversation.assistantId)
         val contentPreview = if (locked) "New message" else me.rerere.rikkahub.service.zero
             .splitIntoBubbles(conversation.currentMessages.lastOrNull()?.toContentText().orEmpty())
-            .joinToString("\n") { me.rerere.rikkahub.service.zero.parseBubble(it).body }
+            .joinToString("\n") {
+                if (me.rerere.rikkahub.service.zero.photoIn(it) != null) "📷 Photo" else me.rerere.rikkahub.service.zero.parseBubble(it).body
+            }
             .ifEmpty {
                 me.rerere.rikkahub.service.zero.reactionIn(conversation.currentMessages.lastOrNull()?.toContentText().orEmpty())
                     ?.let { "Reacted $it to your message" }.orEmpty()

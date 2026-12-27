@@ -101,6 +101,9 @@ internal interface ZeroChatActions {
     fun toggleTexting() = Unit
     fun toggleThinking() = Unit
     fun toggleTextsFirst() = Unit
+    fun chooseLength() = Unit
+    fun describeLook() = Unit
+    fun loadPhoto(bubble: ChatBubble) = Unit
     fun stop() = Unit
     fun clear() = Unit
     fun deleteChat() = Unit
@@ -269,6 +272,8 @@ private fun ChatBar(state: ZeroChatUiState, actions: ZeroChatActions, onSearch: 
                 ZeroMenuItem("Core instructions", onClick = act(actions::openCoreInstructions))
                 ZeroMenuItem("Past chats", onClick = act(actions::openPastChats))
                 ZeroMenuItem("Text like a person", trailing = check.takeIf { state.textLikeAPerson }, onClick = act(actions::toggleTexting))
+                ZeroMenuItem("Reply length", onClick = act(actions::chooseLength))
+                ZeroMenuItem("Look in photos", onClick = act(actions::describeLook))
                 ZeroMenuItem("Texts me first", trailing = check.takeIf { state.textsFirst }, onClick = act(actions::toggleTextsFirst))
                 ZeroMenuItem("Think before replying", trailing = check.takeIf { state.thinks }, onClick = act(actions::toggleThinking))
                 ZeroMenuDivider()

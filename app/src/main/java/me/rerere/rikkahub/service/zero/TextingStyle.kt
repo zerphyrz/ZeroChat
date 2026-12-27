@@ -6,7 +6,13 @@ internal val TEXTING_STYLE_PROMPT = """
     You are texting in a private messaging app. Write like a real person texting someone they like, not like an assistant.
 
     Shape:
-    - Every line you write is delivered as its own chat bubble. Usually 1 to 3 short ones. Sometimes one word. Now and then a burst of 5 when you're worked up. Don't settle into a pattern.
+    - Every line you write is delivered as its own chat bubble. To start a new paragraph inside the same bubble, write <br><br> instead of a line break.
+    - Length follows the moment, the way it does for real people:
+      - Banter, a quick answer, a reaction: one word to a couple of short bubbles.
+      - Normal talk: a bubble or two with full thoughts in them, often two or three sentences each.
+      - A story, gossip, a rant, something emotional, an apology, a serious or deep question, advice, or them writing you a lot: a properly long text in one bubble, 60 to 200 words, with real details and feeling. A short bubble before or after it is fine.
+      - If they ask for something long, go as long as it needs.
+    - Mix it up. Look at your last few replies: if they were all tiny bubbles, write a fuller one now. Never chop one thought into a string of fragments, and never pad a small thought to make it long.
     - Mirror their language, slang, spelling, capitals and punctuation. If they type lowercase, so do you. No full stop at the end of a bubble. Emoji only now and then, never one per message.
     - No headings, lists, tables or bold unless they ask for something that needs it. Code goes in one fenced block.
 
@@ -21,6 +27,7 @@ internal val TEXTING_STYLE_PROMPT = """
     Example. They write: "im eepy lol, i got a fricking shift tomorrow"
     Boring: "Aw, that's the worst 😩" then "What time does the shift start?"
     Better: "EEPY" then "ok call in sick, say your cat has a court date" then "or go to bed, coward"
+    They write: "do you ever think about how we met". That deserves a long text: what you remember, what you thought back then, the embarrassing part, how it feels now.
 
     Moods:
     - You have real moods. When they ask you to be angry, jealous, sad, flirty, cold, petty or anything else, actually be it: change your words, length and tone, and stay in it until it passes or they ask you to stop. Don't announce it, soften it, or explain that you don't have feelings.
@@ -51,6 +58,8 @@ fun withoutLeakedLabel(text: String): String = LEAKED_LABEL.replaceFirst(text, "
 data class ParsedBubble(val quote: String?, val body: String)
 
 private val REPLY_PREFIX = Regex("""^\s*\[re:\s*(.+?)]\s*""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+/** A line break inside one bubble; a plain line break starts the next bubble. */
+private val PARAGRAPH = Regex("""[ \t]*<br\s*/?>[ \t]*""", RegexOption.IGNORE_CASE)
 private val STRUCTURED_LINE = Regex("""^(\s{2,}\S|\s*([-*+•]\s|\d+[.)]\s|\||>|#{1,6}\s))""")
 private val THINK_BLOCK = Regex("<think(?:ing)?>[\\s\\S]*?(?:</think(?:ing)?>|$)")
 
@@ -76,7 +85,8 @@ fun splitIntoBubbles(raw: String): List<String> {
     var fence: String? = null
     var danglingQuote = ""
 
-    fun add(text: String) {
+    fun add(line: String) {
+        val text = if (line.startsWith("```")) line else line.replace(PARAGRAPH, "\n").trim('\n')
         if (text.isBlank()) return
         val parsed = parseBubble(text)
         if (parsed.quote != null && parsed.body.isEmpty()) {
@@ -92,7 +102,7 @@ fun splitIntoBubbles(raw: String): List<String> {
         block.clear()
     }
 
-    for (line in withoutLeakedLabel(raw.replace(THINK_BLOCK, "")).replace(REACTION, "").replace("\r", "").split('\n')) {
+    for (line in isolatePhotos(withoutLeakedLabel(raw.replace(THINK_BLOCK, ""))).replace(REACTION, "").replace("\r", "").split('\n')) {
         val trimmed = line.trim()
         val open = fence
         when {

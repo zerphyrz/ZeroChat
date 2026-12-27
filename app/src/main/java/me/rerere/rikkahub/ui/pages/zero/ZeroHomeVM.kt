@@ -27,6 +27,9 @@ import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.service.zero.DEFAULT_APP_NAME
+import me.rerere.rikkahub.service.zero.ContactPhotos
+import me.rerere.rikkahub.service.zero.PhotoSource
+import me.rerere.rikkahub.service.zero.ReplyLength
 import me.rerere.rikkahub.service.zero.StarredMessage
 import me.rerere.rikkahub.service.zero.ZeroChatState
 import me.rerere.rikkahub.service.zero.ZeroChatStore
@@ -63,6 +66,8 @@ data class ZeroHomeState(
     val thought: String = "",
     val appName: String = DEFAULT_APP_NAME,
     val updatesSeen: Boolean = false,
+    val replyLength: ReplyLength = ReplyLength.NATURAL,
+    val photoSource: PhotoSource = PhotoSource.FREE,
     val coreInstructions: String = "",
     val starred: List<StarredMessage> = emptyList(),
     /** The contact behind the "Ask" button: the first one in the user's list. */
@@ -83,6 +88,7 @@ class ZeroHomeVM(
     private val chatService: ChatService,
     private val messenger: ZeroMessenger,
     private val store: ZeroChatStore,
+    private val photos: ContactPhotos,
 ) : ViewModel() {
     private data class Preview(val updated: Long, val split: Boolean, val bubbles: List<ChatBubble>, val title: String)
 
@@ -134,6 +140,8 @@ class ZeroHomeVM(
             thought = local.thought,
             appName = local.appName,
             updatesSeen = local.updatesSeen,
+            replyLength = local.replyLength,
+            photoSource = local.photoSource,
             coreInstructions = local.coreInstructions,
             starred = local.starred.filterNot { it.conversationId in lockedChats },
             main = chats.firstOrNull(),
@@ -216,6 +224,9 @@ class ZeroHomeVM(
     fun setCoreInstructions(text: String) = store.update { it.copy(coreInstructions = text) }
 
     fun setAppName(name: String) = store.update { it.copy(appName = name) }
+    fun setReplyLength(length: ReplyLength) = store.update { it.copy(replyLength = length) }
+    fun setPhotoKey(source: PhotoSource, key: String) = photos.setKey(source, key)
+    fun setPhotoSource(source: PhotoSource) = store.update { it.copy(photoSource = source) }
     fun updatesSeen() = store.update { it.copy(updatesSeen = true) }
 
     fun setProfileName(name: String) = settingsStore.enqueueUpdate {

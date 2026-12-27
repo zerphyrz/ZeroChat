@@ -41,6 +41,10 @@ data class ZeroChatState(
     /** Written by the user, sent with every request to every contact, above everything else. */
     val coreInstructions: String = "",
     val textLikeAPerson: Boolean = true,
+    val replyLength: ReplyLength = ReplyLength.NATURAL,
+    val photoSource: PhotoSource = PhotoSource.FREE,
+    /** What each contact looks like in photos, in the user's words. */
+    val looks: Map<String, String> = emptyMap(),
     val chatTheme: Int = 0,
     val drafts: Map<String, String> = emptyMap(),
 )
@@ -82,6 +86,10 @@ class ZeroChatStore(context: Context) {
         val current = state.value
         val extras = buildList {
             if (current.textLikeAPerson) add(TEXTING_STYLE_PROMPT)
+            current.replyLength.prompt?.let(::add)
+            if (current.photoSource != PhotoSource.OFF) {
+                add(photoPrompt(current.looks[assistant.id.toString()]?.replace("{", "(")?.replace("}", ")")))
+            }
             if (current.thought.isNotBlank()) {
                 // The system prompt is a template, so user text must not be able to open a placeholder.
                 add("The other person's current status in the app is: " + current.thought.replace("{", "(").replace("}", ")"))

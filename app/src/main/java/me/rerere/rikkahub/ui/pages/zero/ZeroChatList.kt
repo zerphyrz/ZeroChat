@@ -31,14 +31,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Reply
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,18 +55,30 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
+import me.rerere.rikkahub.service.zero.PhotoFiles
 import me.rerere.rikkahub.ui.components.richtext.MarkdownBlock
 import me.rerere.rikkahub.ui.components.ui.ImagePreviewDialog
 import me.rerere.rikkahub.ui.hooks.HapticPattern
+import java.io.File
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
 private val PHOTO_WIDTH = 252.dp
+private const val LONG_TEXT = 900
+
+/** The start of a very long message, cut between words. */
+internal fun collapsed(text: String): String =
+    if (text.length <= LONG_TEXT) text else text.take(LONG_TEXT - 130).let { it.substring(0, it.lastIndexOfAny(charArrayOf(' ', '\n')).takeIf { i -> i > 0 } ?: it.length) }.trimEnd()
 
 internal sealed interface ChatRow {
     val key: String
@@ -292,7 +307,7 @@ private fun Bubble(
             .padding(start = if (mine) 0.dp else TAIL_WIDTH, end = if (mine) TAIL_WIDTH else 0.dp),
     ) {
         val image = bubble.image
-        if (image != null) ImageContent(bubble, image, first, time, pinned, starred, selecting, onSelect)
+        if (image != null) ImageContent(bubble, image, first, time, pinned, starred, selecting, onSelect) { actions.loadPhoto(bubble) }
         bubble.file?.let { FileContent(it, selecting, { onSelect(bubble) }, { actions.open(it) }) }
         bubble.approval?.let { ApprovalContent(it, actions) }
 
@@ -310,7 +325,15 @@ private fun Bubble(
 
             else -> {
                 val link = if (zero.accent.green > 0.7f) Color(0xFF53BDEB) else Color(0xFF027EB5)
-                val text = remember(body, link) { formatMessage(body, link) }
+                var full by rememberSaveable(bubble.key) { mutableStateOf(false) }
+                val shown = if (full) body else collapsed(body)
+                val text = remember(shown, link) {
+                    if (shown.length == body.length) formatMessage(body, link) else buildAnnotatedString {
+                        append(formatMessage(shown, link))
+                        append("… ")
+                        withLink(LinkAnnotation.Clickable("more", TextLinkStyles(SpanStyle(color = link))) { full = true }) { append("Read more") }
+                    }
+                }
                 val quote = bubble.quote
                 BubbleText(
                     text = text,
@@ -339,12 +362,36 @@ private fun QuoteOf(
 @Composable
 private fun ImageContent(
     bubble: ChatBubble, image: String, first: Boolean, time: String, pinned: Boolean, starred: Boolean,
-    selecting: Boolean, onSelect: (ChatBubble) -> Unit,
+    selecting: Boolean, onSelect: (ChatBubble) -> Unit, onLoad: () -> Unit,
 ) {
-    var ratio by remember(image) { mutableStateOf(1f) }
+    val making by PhotoFiles.states.collectAsState()
+    val file = remember(image) { File(image.removePrefix("file://")) }
+    val missing = bubble.photo != null && remember(making, file) { !file.exists() }
+    var ratio by remember(image) { mutableStateOf(if (bubble.photo != null) 832f / 1216f else 1f) }
     var viewing by remember { mutableStateOf(false) }
     Box {
-        AsyncImage(
+        if (missing) {
+            val state = making[file.name]
+            Box(
+                Modifier.width(PHOTO_WIDTH).aspectRatio(ratio).combinedClickable(
+                    onLongClick = { onSelect(bubble) },
+                    onClick = { if (selecting) onSelect(bubble) else if (state?.loading != true) onLoad() },
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    Modifier.padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (state?.loading == true) {
+                        CircularProgressIndicator(Modifier.size(38.dp), color = zero.secondary, strokeWidth = 2.5.dp)
+                    } else {
+                        ZText(if (state != null) "Photo didn't send. Tap to try again" else "Tap to load photo", 14.sp, color = zero.text, maxLines = 2)
+                    }
+                    state?.note?.let { ZText(it, 13.sp, color = zero.secondary, maxLines = 5) }
+                }
+            }
+        } else AsyncImage(
             model = image, contentDescription = bubble.text.ifBlank { "Photo" },
             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
             onSuccess = { loaded ->
@@ -356,7 +403,7 @@ private fun ImageContent(
                 onClick = { if (selecting) onSelect(bubble) else viewing = true },
             ),
         )
-        if (viewing) ImagePreviewDialog(images = listOf(image), onDismissRequest = { viewing = false })
+        if (viewing && !missing) ImagePreviewDialog(images = listOf(image), onDismissRequest = { viewing = false })
         if (bubble.text.isEmpty()) {
             Box(
                 Modifier

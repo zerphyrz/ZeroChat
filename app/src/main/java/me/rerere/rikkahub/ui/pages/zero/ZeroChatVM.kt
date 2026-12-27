@@ -40,6 +40,9 @@ import me.rerere.rikkahub.data.model.replaceRegexes
 import me.rerere.rikkahub.navigation.ChatRouteTarget
 import me.rerere.rikkahub.service.ChatPersistenceMode
 import me.rerere.rikkahub.service.ChatService
+import me.rerere.rikkahub.service.zero.ContactPhotos
+import me.rerere.rikkahub.service.zero.PhotoSource
+import me.rerere.rikkahub.service.zero.ReplyLength
 import me.rerere.rikkahub.service.zero.ReplyWarmup
 import me.rerere.rikkahub.service.zero.StarredMessage
 import me.rerere.rikkahub.service.zero.ZeroChatState
@@ -49,6 +52,7 @@ import me.rerere.rikkahub.service.zero.toggle
 import me.rerere.rikkahub.service.zero.typingDelayMillis
 import me.rerere.rikkahub.service.zero.withReplyQuote
 import me.rerere.rikkahub.ui.hooks.writeStringPreference
+import java.io.File
 import kotlin.uuid.Uuid
 
 data class ZeroChatUiState(
@@ -68,6 +72,9 @@ data class ZeroChatUiState(
     val textLikeAPerson: Boolean = true,
     val thinks: Boolean = false,
     val textsFirst: Boolean = false,
+    val replyLength: ReplyLength = ReplyLength.NATURAL,
+    val photoSource: PhotoSource = PhotoSource.FREE,
+    val look: String = "",
 ) {
     val pinned: ChatBubble? get() = pinnedKey?.let { key -> bubbles.firstOrNull { it.key == key } }
 }
@@ -87,6 +94,7 @@ class ZeroChatVM(
     private val messenger: ZeroMessenger,
     private val store: ZeroChatStore,
     private val warmup: ReplyWarmup,
+    private val photos: ContactPhotos,
 ) : ViewModel() {
     val conversationId: Uuid = Uuid.parse(id)
     private val chatKey = conversationId.toString()
@@ -141,11 +149,23 @@ class ZeroChatVM(
             theme = local.chatTheme,
             textLikeAPerson = local.textLikeAPerson,
             thinks = contact.thinkingBudget != 0,
+            replyLength = local.replyLength,
+            photoSource = local.photoSource,
+            look = local.looks[contact.id.toString()].orEmpty(),
             textsFirst = contact.enableSpontaneous,
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, ZeroChatUiState())
 
     init {
+        // Only the newest reply makes its photo by itself; older missing ones wait for a tap.
+        viewModelScope.launch {
+            state.map { now ->
+                val last = now.bubbles.lastOrNull { !it.mine }?.messageId
+                now.bubbles.filter { it.photo != null && it.messageId == last }.map { it.photo to it.image }
+            }.distinctUntilChanged().collect { wanted ->
+                wanted.forEach { (photo, image) -> loadPhoto(photo, image, again = false) }
+            }
+        }
         chatService.addConversationReference(conversationId)
         app.writeStringPreference("lastConversationId", chatKey)
         viewModelScope.launch {
@@ -264,6 +284,7 @@ class ZeroChatVM(
             }
             val sameLength = after.messageNodes.size == before.messageNodes.size
             chatService.replaceConversationHistory(conversationId, if (sameLength) after else after.forgetSummary())
+            removePhotos(bubbles)
             val keys = bubbles.map { it.key }.toSet()
             store.update { local ->
                 local.copy(
@@ -275,16 +296,24 @@ class ZeroChatVM(
     }
 
     fun clear() {
+        val bubbles = state.value.bubbles
         viewModelScope.launch {
             chatService.stopGeneration(conversationId)
             chatService.replaceConversationHistory(
                 conversationId, conversation.value.copy(messageNodes = emptyList(), title = "").forgetSummary(),
             )
+            removePhotos(bubbles)
             forgetLocal()
         }
     }
 
+    /** A deleted message takes its photo with it. */
+    private fun removePhotos(bubbles: List<ChatBubble>) = photos.remove(
+        bubbles.mapNotNull { b -> b.image?.takeIf { b.photo != null }?.let { File(it.removePrefix("file://")) } }
+    )
+
     fun deleteChat() {
+        removePhotos(state.value.bubbles)
         chatService.deleteConversation(conversation.value)
         forgetLocal()
     }
@@ -336,6 +365,21 @@ class ZeroChatVM(
             })
         }
     }
+
+    fun loadPhoto(bubble: ChatBubble) = loadPhoto(bubble.photo, bubble.image, again = true)
+
+    private fun loadPhoto(photo: String?, image: String?, again: Boolean) {
+        if (photo != null && image != null) photos.request(File(image.removePrefix("file://")), photo, again)
+    }
+
+    fun setLook(text: String) = updateLocal {
+        val key = conversation.value.assistantId.toString()
+        it.copy(looks = if (text.isBlank()) it.looks - key else it.looks + (key to text.trim()))
+    }
+
+    fun setPhotoKey(source: PhotoSource, key: String) = photos.setKey(source, key)
+    fun setPhotoSource(source: PhotoSource) = updateLocal { it.copy(photoSource = source) }
+    fun setReplyLength(length: ReplyLength) = updateLocal { it.copy(replyLength = length) }
 
     fun toggleTexting() = updateLocal { it.copy(textLikeAPerson = !it.textLikeAPerson) }
     fun setDisappearing(seconds: Long) = updateLocal {

@@ -213,6 +213,15 @@ class SecretKeyManager(
         }
     }
 
+    // ========== Contact Photo Keys ==========
+
+    fun getPhotoKey(service: String): String? = secureStore.getSecret("photo_apikey_$service")?.takeIf { it.isNotBlank() }
+
+    fun setPhotoKey(service: String, key: String) {
+        if (key.isNotBlank()) secureStore.putSecret("photo_apikey_$service", key.trim())
+        else secureStore.removeSecret("photo_apikey_$service")
+    }
+
     // ========== MCP OAuth Management ==========
 
     fun getMcpOAuthSecret(serverId: Uuid, name: String): String? {

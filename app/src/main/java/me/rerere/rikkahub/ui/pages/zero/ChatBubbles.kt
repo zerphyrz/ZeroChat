@@ -7,7 +7,10 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.data.ai.tools.ASK_USER_TOOL_NAME
 import me.rerere.rikkahub.data.model.Conversation
 import me.rerere.rikkahub.service.zero.OutgoingMessage
+import me.rerere.rikkahub.service.zero.PhotoFiles
+import me.rerere.rikkahub.service.zero.isolatePhotos
 import me.rerere.rikkahub.service.zero.parseBubble
+import me.rerere.rikkahub.service.zero.photoIn
 import me.rerere.rikkahub.service.zero.reactionIn
 import me.rerere.rikkahub.service.zero.splitIntoBubbles
 import me.rerere.rikkahub.service.zero.withoutLeakedLabel
@@ -38,6 +41,8 @@ data class ChatBubble(
     val delivery: Delivery? = null,
     /** Emoji the contact put on this message. */
     val reaction: String? = null,
+    /** Description of a photo the contact sent; [image] is where it will be once it is made. */
+    val photo: String? = null,
 ) {
     /** One-line description used for quotes, the pinned bar, previews and copying. */
     val summary: String
@@ -58,6 +63,7 @@ internal data class BubblePiece(
     val image: String? = null,
     val file: BubbleFile? = null,
     val approval: BubbleApproval? = null,
+    val photo: String? = null,
 )
 
 private val MARKDOWN_IMAGE = Regex("""!\[([^\]\n]*)]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)""")
@@ -67,9 +73,12 @@ internal fun UIMessage.bubblePieces(split: Boolean): List<BubblePiece> = buildLi
     parts.forEachIndexed { index, part ->
         when (part) {
             is UIMessagePart.Text -> textSegments(part.text, assistant, split).forEachIndexed { segment, text ->
+                val photo = if (assistant) photoIn(text) else null
                 val picture = MARKDOWN_IMAGE.matchEntire(text.trim()).takeIf { assistant }
                 add(
-                    if (picture != null) {
+                    if (photo != null) {
+                        BubblePiece(index, segment, image = "file://" + PhotoFiles.of(id, photo).absolutePath, photo = photo)
+                    } else if (picture != null) {
                         BubblePiece(index, segment, text = picture.groupValues[1], image = picture.groupValues[2])
                     } else {
                         BubblePiece(index, segment, text = text)
@@ -99,6 +108,10 @@ internal fun UIMessage.bubblePieces(split: Boolean): List<BubblePiece> = buildLi
 
 private fun textSegments(text: String, assistant: Boolean, split: Boolean): List<String> = when {
     !assistant -> listOf(text.trim()).filter { it.isNotEmpty() }
+    !split && isolatePhotos(text) != text -> isolatePhotos(text).lines().fold(mutableListOf(StringBuilder())) { blocks, line ->
+        if (photoIn(line) != null) blocks += listOf(StringBuilder(line), StringBuilder()) else blocks.last().append(line).append('\n')
+        blocks
+    }.flatMap { textSegments(it.toString(), assistant = photoIn(it.toString()) == null, split = false) }
     !split -> listOf(withoutLeakedLabel(text).lineSequence().filterNot { it.isReactionLine() }.joinToString("\n").trim()).filter { it.isNotEmpty() }
     // A picture always gets its own bubble, even in the middle of a paragraph.
     else -> splitIntoBubbles(MARKDOWN_IMAGE.replace(text) { "\n\n${it.value}\n\n" })
@@ -146,6 +159,7 @@ internal fun buildBubbles(
                 time = time,
                 quote = quote,
                 image = piece.image,
+                photo = piece.photo,
                 file = piece.file,
                 approval = piece.approval,
                 delivery = delivery,
@@ -212,7 +226,12 @@ internal fun Conversation.withoutBubbles(bubbles: List<ChatBubble>, split: Boole
     return copy(messageNodes = nodes, updateAt = Instant.now())
 }
 
-private fun BubblePiece.source() = if (image != null) "![$text]($image)" else text
+private fun BubblePiece.source() = when {
+    photo != null -> "[pic: $photo]"
+    image != null -> "![$text]($image)"
+    needsMarkdown(text) -> text
+    else -> text.replace("\n", "<br>") // still one bubble after it is split again
+}
 
 /** Drops messages older than [seconds]; returns null when nothing expired. */
 internal fun Conversation.withoutExpired(seconds: Long, now: Long): Conversation? {

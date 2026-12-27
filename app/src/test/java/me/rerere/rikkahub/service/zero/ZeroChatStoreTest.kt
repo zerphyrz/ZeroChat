@@ -29,7 +29,7 @@ class ZeroChatStoreTest {
     @Test
     fun withoutExtrasTheContactIsUntouched() {
         val store = ZeroChatStore(RuntimeEnvironment.getApplication())
-        store.update { ZeroChatState(textLikeAPerson = false) }
+        store.update { ZeroChatState(textLikeAPerson = false, photoSource = PhotoSource.OFF) }
         assertEquals("You are Zero.", store.decorate(Assistant(systemPrompt = "You are Zero.")).systemPrompt)
     }
 }

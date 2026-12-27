@@ -37,7 +37,9 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.ShortText
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material.icons.outlined.Tune
@@ -64,17 +66,21 @@ import me.rerere.rikkahub.ui.context.LocalNavController
 import org.koin.androidx.compose.koinViewModel
 
 private class SettingRow(
-    val icon: ImageVector, val title: String, val subtitle: String, val screen: Screen?, val renames: Boolean = false,
+    val icon: ImageVector, val title: String, val subtitle: String, val screen: Screen?, val action: SettingAction? = null,
 )
+
+internal enum class SettingAction { NAME, LENGTH, PHOTOS }
 
 private val SETTING_ROWS = listOf(
     SettingRow(Icons.Outlined.VpnKey, "Account", "API keys and providers", Screen.SettingProvider),
     SettingRow(Icons.Outlined.Tune, "Core instructions", "Rules every contact follows", Screen.ZeroCoreInstructions),
+    SettingRow(Icons.Outlined.ShortText, "Reply length", "Shorter or longer texts", null, SettingAction.LENGTH),
+    SettingRow(Icons.Outlined.PhotoCamera, "Photos from contacts", "Ask them for a pic", null, SettingAction.PHOTOS),
     SettingRow(Icons.Outlined.Lock, "Privacy", "Permissions, phone integration", Screen.SettingAndroidIntegration),
     SettingRow(Icons.Outlined.Contacts, "Lists", "Manage people and lists", Screen.Assistant),
     SettingRow(ZeroIcons.ChatsOutline, "Chats", "Chat history, backup", Screen.Backup()),
     SettingRow(Icons.Outlined.Palette, "Appearance", "Theme, language, fonts", Screen.SettingDisplay),
-    SettingRow(Icons.Outlined.DriveFileRenameOutline, "App name", "Call it anything you like", null, renames = true),
+    SettingRow(Icons.Outlined.DriveFileRenameOutline, "App name", "Call it anything you like", null, SettingAction.NAME),
     SettingRow(Icons.Outlined.NotificationsNone, "Notifications", "Message tones", null),
     SettingRow(Icons.Outlined.DataUsage, "Storage and data", "Files, chat storage", Screen.SettingChatStorage),
     SettingRow(Icons.Outlined.Memory, "AI models", "Who answers, titles and summaries", Screen.SettingModels),
@@ -92,12 +98,17 @@ fun ZeroSettingsPage(vm: ZeroHomeVM = koinViewModel()) {
     val nav = LocalNavController.current
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
-    var renaming by remember { mutableStateOf(false) }
+    var action by remember { mutableStateOf<SettingAction?>(null) }
     var editing by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
-    if (renaming) AppNameDialog(state.appName, { renaming = false }, vm::setAppName)
+    when (action) {
+        SettingAction.NAME -> AppNameDialog(state.appName, { action = null }, vm::setAppName)
+        SettingAction.LENGTH -> ReplyLengthDialog(state.replyLength, { action = null }, vm::setReplyLength)
+        SettingAction.PHOTOS -> PhotoSourceDialog(state.photoSource, { action = null }, vm::setPhotoSource, vm::setPhotoKey)
+        null -> Unit
+    }
     ZeroSettingsScreen(
-        state, onRename = { renaming = true }, onBack = { nav.popBackStack() }, onEdit = { editing = true }, onThought = { sharing = true },
+        state, onAction = { action = it }, onBack = { nav.popBackStack() }, onEdit = { editing = true }, onThought = { sharing = true },
         go = { screen ->
             if (screen != null) nav.navigate(screen) else context.startActivity(
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -114,7 +125,7 @@ fun ZeroSettingsPage(vm: ZeroHomeVM = koinViewModel()) {
 @Composable
 internal fun ZeroSettingsScreen(
     state: ZeroHomeState,
-    onRename: () -> Unit,
+    onAction: (SettingAction) -> Unit,
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onThought: () -> Unit,
@@ -132,7 +143,7 @@ internal fun ZeroSettingsScreen(
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             if (query == null) Profile(state, onBack, onEdit, onThought, { query = "" }, go, avatarPicker)
-            rows.forEach { row -> ZeroRow(row.title, row.subtitle, icon = { RowGlyph(row.icon) }) { if (row.renames) onRename() else go(row.screen) } }
+            rows.forEach { row -> ZeroRow(row.title, row.subtitle, icon = { RowGlyph(row.icon) }) { row.action?.let(onAction) ?: go(row.screen) } }
             Spacer(Modifier.navigationBarsPadding().height(24.dp))
         }
     }

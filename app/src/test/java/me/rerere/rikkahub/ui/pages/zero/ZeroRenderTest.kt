@@ -116,6 +116,21 @@ class ZeroRenderTest {
     fun chatDark() = render("chat") { ZeroChatScreen(chat(), TextFieldValue(""), {}, emptyList(), object : ZeroChatActions {}) }
 
     @Test
+    fun chatLong() {
+        val story = "ok so I never told you this but the first time we talked I had already typed three different versions of hello and deleted all of them. " +
+            "I went with the worst one on purpose because I figured if you laughed at that we'd be fine.\n\nand you did laugh. " +
+            "you also spelled my name wrong for a week and I didn't correct you because it was kind of funny watching you be so confident about it."
+        val state = chat().copy(
+            pinnedKey = null,
+            bubbles = listOf(
+                bubble(true, "do you ever think about how we met"), bubble(false, "oh we're doing this now"), bubble(false, story),
+                bubble(true, "tell me more"), bubble(false, List(6) { story.substringBefore('\n') }.joinToString(" ")),
+            ),
+        )
+        render("chat_long") { ZeroChatScreen(state, TextFieldValue(""), {}, emptyList(), object : ZeroChatActions {}) }
+    }
+
+    @Test
     fun chatPhoto() {
         // Another test may have left the real app's loader behind, which needs the app running.
         SingletonImageLoader.setUnsafe(ImageLoader(ApplicationProvider.getApplicationContext<Application>()))
@@ -133,6 +148,26 @@ class ZeroRenderTest {
             ),
         )
         render("chat_photo") { ZeroChatScreen(state, TextFieldValue(""), {}, emptyList(), object : ZeroChatActions {}) }
+    }
+
+    @Test
+    fun chatContactPhoto() {
+        val reply = me.rerere.ai.ui.UIMessage.assistant("ugh fine\n[pic: mirror selfie of a goth woman, 25]\ndon't make it weird")
+        val old = me.rerere.ai.ui.UIMessage.assistant("[pic: desk with candles]")
+        val bubbles = buildBubbles(
+            listOf(old, me.rerere.ai.ui.UIMessage.user("hey send me a pic"), reply), "Lilith", emptyList(), split = true, replying = false,
+        ) { null }
+        org.junit.Assert.assertEquals(listOf("Photo", "hey send me a pic", "ugh fine", "Photo", "don't make it weird"), bubbles.map { it.summary })
+        val loading = File(bubbles[3].image.orEmpty()).name
+        val states = me.rerere.rikkahub.service.zero.PhotoFiles.mutableStates
+        states.value = mapOf(loading to me.rerere.rikkahub.service.zero.PhotoState(false, "The free service is full right now"))
+        try {
+            render("chat_contact_photo") {
+                ZeroChatScreen(chat().copy(pinnedKey = null, bubbles = bubbles), TextFieldValue(""), {}, emptyList(), object : ZeroChatActions {})
+            }
+        } finally {
+            states.value = emptyMap()
+        }
     }
 
     private fun home() = ZeroHomeState(

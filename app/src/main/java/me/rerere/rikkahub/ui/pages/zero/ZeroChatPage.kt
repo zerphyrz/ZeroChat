@@ -36,6 +36,7 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.navigation.ChatRouteTarget
 import me.rerere.rikkahub.service.ChatPersistenceMode
+import me.rerere.rikkahub.service.zero.PhotoSource
 import me.rerere.rikkahub.ui.components.ai.prepareImportedPickerFiles
 import me.rerere.rikkahub.ui.components.ui.ToastType
 import me.rerere.rikkahub.ui.context.LocalNavController
@@ -49,7 +50,7 @@ import org.koin.core.parameter.parametersOf
 import java.io.File
 import kotlin.uuid.Uuid
 
-private enum class ChatDialog { DISAPPEARING, THEME, CLEAR, DELETE_CHAT }
+private enum class ChatDialog { DISAPPEARING, THEME, CLEAR, DELETE_CHAT, LENGTH, LOOK, PHOTOS }
 
 internal val DISAPPEARING = listOf(
     Choice(0L, "Off"), Choice(86_400L, "24 hours"), Choice(604_800L, "7 days"), Choice(7_776_000L, "90 days"),
@@ -133,6 +134,11 @@ fun ZeroChatPage(target: ChatRouteTarget) {
             override fun toggleTexting() = vm.toggleTexting()
             override fun toggleThinking() = vm.toggleThinking()
             override fun toggleTextsFirst() = vm.toggleTextsFirst()
+            override fun chooseLength() { dialog = ChatDialog.LENGTH }
+            override fun describeLook() { dialog = ChatDialog.LOOK }
+            override fun loadPhoto(bubble: ChatBubble) {
+                if (vm.state.value.photoSource == PhotoSource.OFF) dialog = ChatDialog.PHOTOS else vm.loadPhoto(bubble)
+            }
             override fun stop() = vm.stop()
             override fun clear() { dialog = ChatDialog.CLEAR }
             override fun deleteChat() { dialog = ChatDialog.DELETE_CHAT }
@@ -212,6 +218,12 @@ fun ZeroChatPage(target: ChatRouteTarget) {
             "Delete this chat?", "The chat will be removed. ${state.name} stays in your contacts.", "Delete chat",
             onDismiss = { dialog = null },
             onConfirm = { vm.deleteChat(); nav.backToHome() },
+        )
+
+        ChatDialog.LENGTH -> ReplyLengthDialog(state.replyLength, { dialog = null }, vm::setReplyLength)
+        ChatDialog.PHOTOS -> PhotoSourceDialog(state.photoSource, { dialog = null }, vm::setPhotoSource, vm::setPhotoKey)
+        ChatDialog.LOOK -> TextDialog(
+            "How ${state.name} looks", state.look, "Goth girl, 25, black bob…", onDismiss = { dialog = null }, onConfirm = vm::setLook,
         )
 
         null -> Unit

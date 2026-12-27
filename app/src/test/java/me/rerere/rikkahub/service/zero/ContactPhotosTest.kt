@@ -1,0 +1,107 @@
+package me.rerere.rikkahub.service.zero
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.test.runTest
+import me.rerere.common.platform.PlatformHttpClient
+import me.rerere.common.platform.PlatformHttpRequest
+import me.rerere.common.platform.PlatformHttpResponse
+import me.rerere.common.platform.PlatformServerEvent
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ContactPhotosTest {
+    private class Horde(val answer: (PlatformHttpRequest) -> Pair<Int, String>) : PlatformHttpClient {
+        val seen = mutableListOf<PlatformHttpRequest>()
+        override suspend fun execute(request: PlatformHttpRequest): PlatformHttpResponse {
+            seen += request
+            val (code, body) = answer(request)
+            return PlatformHttpResponse(code, body = body.encodeToByteArray())
+        }
+
+        override fun streamEvents(request: PlatformHttpRequest): Flow<PlatformServerEvent> = emptyFlow()
+    }
+
+    @Test
+    fun hordeWaitsForThePhotoAndFetchesIt() = runTest {
+        var checks = 0
+        val horde = Horde { r ->
+            200 to when {
+                r.method == "POST" -> """{"id":"7"}"""
+                "/check/" in r.url -> """{"done":${++checks == 3},"faulted":false,"is_possible":true}"""
+                "/status/" in r.url -> """{"generations":[{"img":"https://files.example/7.webp","censored":false}]}"""
+                else -> "PICTURE"
+            }
+        }
+        assertArrayEquals("PICTURE".encodeToByteArray(), HordePhotos(horde).create("mirror selfie"))
+        assertEquals(3, checks)
+        val sent = horde.seen.first().body!!.decodeToString()
+        assertTrue(sent, "mirror selfie ###" in sent && "\"nsfw\":false" in sent && "\"shared\":false" in sent)
+        assertTrue(horde.seen.none { it.method == "DELETE" })
+    }
+
+    @Test
+    fun hordeTriesAnyModelWhenNobodyHasThePreferredOnes() = runTest {
+        var posts = 0
+        val horde = Horde { r ->
+            200 to when {
+                r.method == "POST" -> """{"id":"${++posts}"}"""
+                "/check/" in r.url -> if (r.url.endsWith("1")) """{"done":false,"is_possible":false}""" else """{"done":true}"""
+                "/status/" in r.url -> """{"generations":[{"img":"https://files.example/a.webp"}]}"""
+                else -> "OK"
+            }
+        }
+        HordePhotos(horde).create("a desk")
+        assertEquals(2, posts)
+        assertTrue("models" !in horde.seen.last { it.method == "POST" }.body!!.decodeToString())
+        assertEquals(1, horde.seen.count { it.method == "DELETE" })
+    }
+
+    @Test
+    fun hordeErrorsAreReported() = runTest {
+        val refused = runCatching { HordePhotos(Horde { 403 to """{"message":"too busy"}""" }).create("x") }
+        assertEquals("AI Horde 403: too busy", refused.exceptionOrNull()?.message)
+        val blocked = Horde { r ->
+            200 to when {
+                r.method == "POST" -> """{"id":"1"}"""
+                "/check/" in r.url -> """{"done":true}"""
+                else -> """{"generations":[{"img":"https://x/1","censored":true}]}"""
+            }
+        }
+        assertEquals("The photo was blocked", runCatching { HordePhotos(blocked).create("x") }.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun hordeKeepsTryingWhileItIsFull() = runTest {
+        var posts = 0
+        val notes = mutableListOf<String>()
+        val horde = Horde { r ->
+            when {
+                r.method == "POST" -> if (++posts < 3) 429 to """{"rc":"TooManyPrompts"}""" else 200 to """{"id":"1"}"""
+                "/check/" in r.url -> 200 to """{"done":true,"wait_time":300}"""
+                "/status/" in r.url -> 200 to """{"generations":[{"img":"https://files.example/a.webp"}]}"""
+                else -> 200 to "OK"
+            }
+        }
+        HordePhotos(horde, key = { "mine" }).create("a desk", notes::add)
+        assertEquals(3, posts)
+        assertTrue(notes.toString(), notes.last() == "Waiting in line, about 5 min")
+        assertTrue(horde.seen.filter { "/generate/" in it.url }.all { it.headers["apikey"] == "mine" })
+    }
+
+    @Test
+    fun photosGetTheirOwnBubble() {
+        assertEquals(listOf("fine", "[pic: mirror selfie, goth]", "happy now"), splitIntoBubbles("fine [pic: mirror selfie, goth] happy now"))
+        assertEquals("mirror selfie", photoIn("[pic: mirror selfie]"))
+        assertNull(photoIn("look [pic: mirror selfie]"))
+    }
+
+    @Test
+    fun lengthIsOnlyMentionedWhenChanged() {
+        assertNull(ReplyLength.NATURAL.prompt)
+        assertTrue(ReplyLength.entries.filter { it != ReplyLength.NATURAL }.all { "reply_length" in it.prompt.orEmpty() })
+    }
+}

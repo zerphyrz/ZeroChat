@@ -28,6 +28,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import me.rerere.rikkahub.service.zero.PhotoSource
+import me.rerere.rikkahub.service.zero.ReplyLength
 
 @Composable
 private fun DialogCard(onDismiss: () -> Unit, content: @Composable () -> Unit) = Dialog(onDismissRequest = onDismiss) {
@@ -78,10 +80,11 @@ internal fun <T> ChoiceDialog(
 @Composable
 internal fun TextDialog(
     title: String, initial: String, hint: String, confirm: String = "Save",
-    onDismiss: () -> Unit, closeFirst: Boolean = true, onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit, closeFirst: Boolean = true, text: String? = null, onConfirm: (String) -> Unit,
 ) = DialogCard(onDismiss) {
     var value by remember { mutableStateOf(initial) }
     ZText(title, 20.sp)
+    if (text != null) ZText(text, 14.sp, color = zero.secondary, maxLines = 6)
     ZeroInput(value, { value = it }, hint)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
         TextAction("Cancel", onClick = onDismiss)
@@ -95,4 +98,50 @@ internal fun ZeroInput(
     value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier,
 ) = Box(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(zero.field).padding(horizontal = 16.dp, vertical = 15.dp)) {
     ZeroField(value, onChange, hint, Modifier.fillMaxWidth())
+}
+
+@Composable
+internal fun ReplyLengthDialog(selected: ReplyLength, onDismiss: () -> Unit, onPick: (ReplyLength) -> Unit) = ChoiceDialog(
+    "Reply length", "How much your contacts write. Applies to every chat, from the next reply.",
+    ReplyLength.entries.map { Choice(it, it.label) }, selected, onDismiss, onPick,
+)
+
+/** Picks where photos come from, then asks for that service's key. */
+@Composable
+internal fun PhotoSourceDialog(
+    selected: PhotoSource, onDismiss: () -> Unit, onPick: (PhotoSource) -> Unit, onKey: (PhotoSource, String) -> Unit,
+) {
+    var keyFor by remember { mutableStateOf<PhotoSource?>(null) }
+    when (val source = keyFor) {
+        null -> DialogCard(onDismiss) {
+            ZText("Photos from contacts", 20.sp)
+            ZText(
+                "Ask for a pic and they'll send one. A description of the photo goes to the service you pick (AI Horde runs on " +
+                    "volunteers' computers), never your messages. Your own model is the one under AI models and may cost credit.",
+                14.sp, color = zero.secondary, maxLines = 10,
+            )
+            PhotoSource.entries.forEach { option ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                        onPick(option)
+                        if (option == PhotoSource.FREE || option == PhotoSource.POLLINATIONS) keyFor = option else onDismiss()
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(
+                        selected = option == selected, onClick = null, modifier = Modifier.padding(12.dp),
+                        colors = RadioButtonDefaults.colors(selectedColor = zero.accent, unselectedColor = zero.secondary),
+                    )
+                    ZText(option.label, 16.sp, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+
+        else -> TextDialog(
+            if (source == PhotoSource.FREE) "AI Horde key (optional)" else "Pollinations key", "", "Paste key",
+            text = if (source == PhotoSource.FREE) "Works without one. A free key from aihorde.net/register gets you ahead in line. Leave empty to keep things as they are."
+            else "Get a free one at enter.pollinations.ai/keys. It starts with sk_. Leave empty to keep the saved one.",
+            onDismiss = onDismiss, onConfirm = { if (it.isNotEmpty()) onKey(source, it) },
+        )
+    }
 }

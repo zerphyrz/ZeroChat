@@ -67,6 +67,10 @@ val appModule = module {
 
     single { me.rerere.rikkahub.service.zero.ZeroChatStore(androidContext()) }
 
+    single(createdAtStart = true) {
+        me.rerere.rikkahub.service.zero.ContactPhotos(androidContext(), get<AppScope>(), get(), get(), get(), get(), get())
+    }
+
     single { me.rerere.rikkahub.service.zero.ReplyWarmup(scope = get<AppScope>(), client = get()) }
 
     single {

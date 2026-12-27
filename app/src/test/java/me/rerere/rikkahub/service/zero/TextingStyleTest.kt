@@ -59,4 +59,10 @@ class TextingStyleTest {
         assertNull(reactionIn("[react: lol]"))
         assertNull(reactionIn("hey"))
     }
+
+    @Test
+    fun oneBubbleCanHoldParagraphs() {
+        assertEquals(listOf("ok so", "first part\n\nsecond part"), splitIntoBubbles("ok so\nfirst part<br><br>second part<br>"))
+        assertEquals(listOf("```html\na<br>b\n```"), splitIntoBubbles("```html\na<br>b\n```"))
+    }
 }
