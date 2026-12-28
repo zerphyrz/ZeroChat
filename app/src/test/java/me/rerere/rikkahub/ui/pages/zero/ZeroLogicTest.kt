@@ -60,4 +60,42 @@ class ZeroLogicTest {
         assertEquals(DEEPSEEK_URL, provider.baseUrl)
         assertEquals("sk-x", provider.apiKey)
     }
+
+    private fun chatOf(list: List<UIMessage>) = me.rerere.rikkahub.data.model.Conversation.ofId(
+        id = kotlin.uuid.Uuid.random(), messages = list.map { me.rerere.ai.ui.MessageNode.of(it) },
+    )
+
+    @Test
+    fun editingOneBubbleLeavesTheOthersAlone() {
+        val chat = chatOf(messages)
+        val sure = chat.withEditedBubble(bubbles()[4], "nope\nnever", split = true)
+        assertEquals(listOf("hey", "yo", "what's up", "nothing", "nope\nnever", "liar"), bubbles(sure.currentMessages).map { it.text })
+        assertEquals("nothing", bubbles(sure.currentMessages)[4].quote?.text)
+        assertEquals("hello", chat.withEditedBubble(bubbles()[0], "hello", split = true).currentMessages.first().toText())
+
+        val extras = listOf(UIMessage.user("hi"), UIMessage.assistant("[react: 😂]\nlol\n[pic: a desk with candles]\nbye"))
+        val edited = chatOf(extras).withEditedBubble(bubbles(extras).last(), "later", split = true).currentMessages
+        assertEquals(listOf("hi", "lol", "Photo", "later"), bubbles(edited).map { it.summary })
+        assertEquals("😂", bubbles(edited).first().reaction)
+
+        val whole = chat.withEditedBubble(bubbles(split = false)[1], "one\ntwo", split = false)
+        assertEquals("one\ntwo", whole.currentMessages[1].toText())
+    }
+
+    @Test
+    fun anEditedMessageDoesNotLiveOnInTheSummary() {
+        val chat = chatOf(messages).copy(contextSummary = "they said hey", contextSummaryUpToIndex = 1)
+        assertEquals(null, chat.withEditedBubble(bubbles()[0], "yo", split = true).contextSummary)
+        assertEquals("they said hey", chat.withEditedBubble(bubbles()[5], "yo", split = true).contextSummary)
+    }
+
+    @Test
+    fun rewindingDropsEverythingAfterTheBubble() {
+        val chat = chatOf(messages)
+        fun left(index: Int) = bubbles(chat.rewoundTo(bubbles()[index], split = true).currentMessages).map { it.text }
+        assertEquals(listOf("hey"), left(0))
+        assertEquals(listOf("hey", "yo"), left(1))
+        assertEquals(listOf("hey", "yo", "what's up", "nothing"), left(3))
+        assertEquals(bubbles().map { it.text }, left(5))
+    }
 }

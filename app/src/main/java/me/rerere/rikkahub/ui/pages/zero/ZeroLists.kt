@@ -53,11 +53,16 @@ fun ZeroNewChatPage(text: String?, files: List<String>, vm: ZeroHomeVM = koinVie
     val nav = LocalNavController.current
     val state by vm.state.collectAsStateWithLifecycle()
     var naming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<HomeChat?>(null) }
     ChatListPage(
         if (text == null && files.isEmpty()) "Select contact" else "Send to…",
         state.chats.filterNot { it.locked }.sortedBy { it.name.lowercase() }, "", { nav.popBackStack() },
+        onLongClick = { deleting = it },
         header = { ZeroRow("New contact", "Create a new character", icon = { RowGlyph(Icons.Outlined.PersonAdd) }) { naming = true } },
     ) { nav.openChat(vm, it, text, files) }
+    deleting?.let { chat ->
+        DeleteContactsDialog(listOf(chat), state.chats.size, { deleting = null }, { vm.deleteContacts(listOf(chat)) }) { vm.deleteChats(listOf(chat)) }
+    }
     if (naming) {
         TextDialog("New contact", "", "Name", "Create", { naming = false }) { name ->
             if (name.isNotBlank()) vm.addContact(name) { nav.navigate(Screen.AssistantDetail(it)) }

@@ -10,6 +10,7 @@ import me.rerere.rikkahub.service.zero.OutgoingMessage
 import me.rerere.rikkahub.service.zero.PhotoFiles
 import me.rerere.rikkahub.service.zero.isolatePhotos
 import me.rerere.rikkahub.service.zero.parseBubble
+import me.rerere.rikkahub.service.zero.withReplyQuote
 import me.rerere.rikkahub.service.zero.photoIn
 import me.rerere.rikkahub.service.zero.reactionIn
 import me.rerere.rikkahub.service.zero.splitIntoBubbles
@@ -219,7 +220,7 @@ internal fun Conversation.withoutBubbles(bubbles: List<ChatBubble>, split: Boole
             when {
                 own.isEmpty() || left.size == own.size -> part
                 left.isEmpty() -> null
-                part is UIMessagePart.Text -> part.copy(text = left.joinToString("\n\n") { it.source() })
+                part is UIMessagePart.Text -> part.copy(text = left.joinToString("\n\n") { it.source(split) })
                 else -> part
             }
         }
@@ -230,10 +231,54 @@ internal fun Conversation.withoutBubbles(bubbles: List<ChatBubble>, split: Boole
     return copy(messageNodes = nodes, updateAt = Instant.now())
 }
 
-private fun BubblePiece.source() = when {
+/** Changes the words of one bubble and nothing else. */
+internal fun Conversation.withEditedBubble(bubble: ChatBubble, text: String, split: Boolean): Conversation {
+    val at = messageNodes.indexOfFirst { it.currentMessage.id == bubble.messageId }
+    val node = messageNodes.getOrNull(at) ?: return this
+    val current = node.currentMessage
+    val parts = if (bubble.mine) {
+        current.parts.filterNot { it is UIMessagePart.Text } + UIMessagePart.Text(withReplyQuote(bubble.quote?.text, text.trim()))
+    } else {
+        val pieces = current.bubblePieces(split)
+        val piece = pieces.getOrNull(bubble.index) ?: return this
+        val part = current.parts[piece.part] as? UIMessagePart.Text ?: return this
+        val words = piece.copy(text = withReplyQuote(parseBubble(piece.text).quote, text.trim()))
+        val lines = listOfNotNull(reactionIn(part.text)?.let { "[react: $it]" }) +
+            pieces.filter { it.part == piece.part }.map { (if (it === piece) words else it).source(split) }
+        current.parts.mapIndexed { index, old -> if (index == piece.part) part.copy(text = lines.joinToString("\n\n")) else old }
+    }
+    val edited = copy(
+        messageNodes = messageNodes.toMutableList().also { nodes ->
+            nodes[at] = node.copy(messages = node.messages.map { if (it.id == current.id) it.copy(parts = parts) else it })
+        },
+        updateAt = Instant.now(),
+    )
+    // A summary written from the old words would keep them alive.
+    return if (at <= contextSummaryUpToIndex) edited.forgetSummary() else edited
+}
+
+/** Ends the conversation at [bubble]; later bubbles of the same message go too. */
+internal fun Conversation.rewoundTo(bubble: ChatBubble, split: Boolean): Conversation {
+    val at = messageNodes.indexOfFirst { it.currentMessage.id == bubble.messageId }
+    if (at < 0) return this
+    val cut = copy(messageNodes = messageNodes.take(at + 1)).forgetSummary()
+    if (bubble.mine) return cut
+    val last = messageNodes[at].currentMessage
+    val later = (bubble.index + 1 until last.bubblePieces(split).size).map { bubble.copy(index = it) }
+    return cut.withoutBubbles(later, split).let { shorter ->
+        // The result of a tool call is gone, so the call has to go as well.
+        shorter.copy(messageNodes = shorter.messageNodes.map { node ->
+            if (node.currentMessage.id != last.id) node else node.copy(messages = node.messages.map { message ->
+                if (message.id == last.id) message.copy(parts = message.parts.filterNot { it is UIMessagePart.ToolCall }) else message
+            })
+        })
+    }
+}
+
+private fun BubblePiece.source(split: Boolean) = when {
     photo != null -> "[pic: $photo]"
     image != null -> "![$text]($image)"
-    needsMarkdown(text) -> text
+    !split || needsMarkdown(text) -> text
     else -> text.replace("\n", "<br>") // still one bubble after it is split again
 }
 

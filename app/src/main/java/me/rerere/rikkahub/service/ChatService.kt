@@ -190,7 +190,7 @@ private fun Throwable.isContextWindowOverflow(): Boolean = generateSequence(this
 private data class AssistantRegenerationContext(
     val inputMessages: List<UIMessage>,
     val turnStartNodeIndex: Int,
-    val versionTag: String,
+    val versionTag: String?,
 )
 
 internal fun shouldPreserveInMemoryConversation(
@@ -351,7 +351,7 @@ internal fun selectConversationTurnVersion(
 internal fun mergeRegeneratedAssistantTurn(
     conversation: Conversation,
     turnStartIndex: Int,
-    versionTag: String,
+    versionTag: String?,
     generatedMessages: List<UIMessage>,
 ): Conversation {
     if (turnStartIndex !in 0..conversation.messageNodes.size) return conversation
@@ -1628,6 +1628,31 @@ class ChatService(
         }
     }
 
+    /**
+     * Lets the contact write without being asked. [nudge] is only sent along with this request and never
+     * becomes part of the chat. Waits until the text is there; a failure stays silent.
+     */
+    suspend fun textFirst(conversationId: Uuid, nudge: String) {
+        ensureConversationLoaded(conversationId) ?: return
+        if (isGenerating(conversationId)) return
+        launchGeneration(conversationId) {
+            val conversation = getConversationFlow(conversationId).value
+            val messages = conversation.currentMessages
+            handleMessageComplete(
+                conversationId = conversationId,
+                assistantRegeneration = AssistantRegenerationContext(
+                    inputMessages = messages + UIMessage.user(nudge),
+                    turnStartNodeIndex = conversation.messageNodes.size,
+                    // A turn only shows messages with the same tag, and this one joins the turn that is there.
+                    versionTag = messages.lastOrNull()?.takeIf { it.role != MessageRole.USER }?.versionTag,
+                ),
+                quiet = true,
+            )
+            emitGenerationDone(conversationId)
+        }
+        getGenerationJob(conversationId)?.join()
+    }
+
     // 处理消息补全
     private suspend fun handleMessageComplete(
         conversationId: Uuid,
@@ -1635,6 +1660,7 @@ class ChatService(
         preserveConsolidation: Boolean = false,
         suppressCompletionNotification: Boolean = false,
         assistantRegeneration: AssistantRegenerationContext? = null,
+        quiet: Boolean = false,
     ) {
         var settings = settingsStore.settingsFlow.first()
 
@@ -1934,7 +1960,7 @@ class ChatService(
         }.onFailure {
             if (it is CancellationException) throw it
             it.printStackTrace()
-            _errorFlow.emit(it)
+            if (!quiet) _errorFlow.emit(it)
             Logging.log(TAG, "handleMessageComplete: $it")
             Logging.log(TAG, it.stackTraceToString())
         }.onSuccess {
@@ -3103,6 +3129,14 @@ class ChatService(
         }
     }
 
+
+    /** Changes the newest state of the chat, after whatever was being written has been stored. */
+    suspend fun replaceConversationHistory(conversationId: Uuid, transform: (Conversation) -> Conversation) {
+        generationTasks.mutate(conversationId) {
+            val current = getConversationFlow(conversationId).value
+            saveConversation(conversationId, transform(current).copy(updateAt = Instant.now()))
+        }
+    }
 
     suspend fun replaceConversationHistory(conversationId: Uuid, conversation: Conversation) {
         generationTasks.mutate(conversationId) {

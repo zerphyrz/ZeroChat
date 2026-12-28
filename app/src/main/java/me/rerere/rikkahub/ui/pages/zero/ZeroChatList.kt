@@ -126,13 +126,6 @@ internal fun ChatList(
         contentPadding = PaddingValues(top = 8.dp, bottom = 6.dp),
         modifier = modifier.fillMaxSize().tinyScrollbar(listState),
     ) {
-        if (state.unanswered) {
-            item(key = "unanswered") {
-                Box(Modifier.fillMaxWidth().padding(top = 11.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
-                    Chip("No reply. Tap to try again", onClick = actions::retry)
-                }
-            }
-        }
         items(rows, key = { it.key }, contentType = { it::class }) { row ->
             when (row) {
                 is ChatRow.Day -> Box(
@@ -150,12 +143,11 @@ internal fun ChatList(
 }
 
 @Composable
-private fun Chip(text: String, onClick: (() -> Unit)? = null) {
+private fun Chip(text: String) {
     Box(
         Modifier
             .clip(RoundedCornerShape(9.dp))
             .background(zero.menu)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 11.dp, vertical = 6.dp)
     ) { ZText(text, 12.5.sp, color = zero.secondary) }
 }
@@ -243,7 +235,11 @@ private fun MessageRow(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onLongClick = { if (bubble.messageId != null) { haptics.perform(HapticPattern.Pop); onSelect(bubble) } },
-                onClick = { if (selecting && bubble.messageId != null) onSelect(bubble) },
+                onClick = {
+                    if (selecting && bubble.messageId != null) onSelect(bubble)
+                    // The tick alone is a small target, so the whole unanswered message asks again.
+                    else if (!selecting && state.unanswered && bubble.delivery == Delivery.SENT) actions.retry()
+                },
             ),
     ) {
         if (offset.value > 1f) {
@@ -296,7 +292,9 @@ private fun Bubble(
     val metaColor = if (mine) zero.outMeta else zero.secondary
     val pinned = state.pinnedKey == bubble.key
     val starred = bubble.key in state.starred
-    val meta = @Composable { BubbleMeta(time, bubble.delivery, pinned, starred, metaColor) }
+    // One tick that never became two: tapping it asks for the reply again.
+    val retry = if (state.unanswered && !selecting && bubble.delivery == Delivery.SENT) actions::retry else null
+    val meta = @Composable { BubbleMeta(time, bubble.delivery, pinned, starred, metaColor, onRetry = retry) }
 
     // The 10dp outer margin plus the tail gutter puts the body 17dp from the edge.
     Column(
@@ -309,7 +307,7 @@ private fun Bubble(
             .padding(start = if (mine) 0.dp else TAIL_WIDTH, end = if (mine) TAIL_WIDTH else 0.dp),
     ) {
         val image = bubble.image
-        if (image != null) ImageContent(bubble, image, first, time, pinned, starred, selecting, onSelect, state.photoSource == PhotoSource.PERCHANCE) { actions.loadPhoto(bubble) }
+        if (image != null) ImageContent(bubble, image, first, time, pinned, starred, selecting, onSelect, state.photoSource == PhotoSource.PERCHANCE, retry) { actions.loadPhoto(bubble) }
         bubble.file?.let { FileContent(it, selecting, { onSelect(bubble) }, { actions.open(it) }) }
         bubble.approval?.let { ApprovalContent(it, actions) }
 
@@ -365,7 +363,7 @@ private fun QuoteOf(
 @Composable
 private fun ImageContent(
     bubble: ChatBubble, image: String, first: Boolean, time: String, pinned: Boolean, starred: Boolean,
-    selecting: Boolean, onSelect: (ChatBubble) -> Unit, perchance: Boolean, onLoad: () -> Unit,
+    selecting: Boolean, onSelect: (ChatBubble) -> Unit, perchance: Boolean, onRetry: (() -> Unit)?, onLoad: () -> Unit,
 ) {
     val making by PhotoFiles.states.collectAsState()
     val file = remember(image) { File(image.removePrefix("file://")) }
@@ -415,7 +413,7 @@ private fun ImageContent(
                     .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.55f))))
                     .padding(end = 12.dp, top = 18.dp, bottom = 6.dp),
                 contentAlignment = Alignment.CenterEnd,
-            ) { BubbleMeta(time, bubble.delivery, pinned, starred, Color.White) }
+            ) { BubbleMeta(time, bubble.delivery, pinned, starred, Color.White, onRetry = onRetry) }
         }
     }
 }

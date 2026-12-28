@@ -73,6 +73,7 @@ private const val MEMORY_MAINTENANCE_WORK_NAME = "memory_consolidation_automatic
 
 const val CHAT_COMPLETED_NOTIFICATION_CHANNEL_ID = "chat_completed"
 const val WEB_SERVER_NOTIFICATION_CHANNEL_ID = "web_server"
+const val TEXTS_FIRST_NOTIFICATION_CHANNEL_ID = "texts_first"
 const val LOCAL_MODEL_DOWNLOAD_NOTIFICATION_CHANNEL_ID = "local_model_download"
 const val WORKSPACE_ENVIRONMENT_NOTIFICATION_CHANNEL_ID = "workspace_environment"
 
@@ -338,6 +339,10 @@ class LastChatApp : Application(), SingletonImageLoader.Factory {
             .build()
         notificationManager.createNotificationChannel(chatCompletedChannel)
         notificationManager.createNotificationChannel(webServerChannel)
+        notificationManager.createNotificationChannel(
+            NotificationChannelCompat.Builder(TEXTS_FIRST_NOTIFICATION_CHANNEL_ID, NotificationManagerCompat.IMPORTANCE_LOW)
+                .setName("Contacts texting first").setVibrationEnabled(false).build()
+        )
         notificationManager.createNotificationChannel(spontaneousChannel)
         notificationManager.createNotificationChannel(localModelDownloadChannel)
         notificationManager.createNotificationChannel(workspaceEnvironmentChannel)

@@ -267,7 +267,7 @@ private fun HomeSelectionBar(chosen: List<HomeChat>, actions: ZeroHomeActions, o
         BarIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Cancel selection", onClick = onClose)
         ZText(chosen.size.toString(), 20.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
         BarIcon(Icons.Outlined.PushPin, "Pin or unpin", onClick = act { actions.flag(chosen, ContactFlag.PINNED) })
-        BarIcon(Icons.Outlined.Delete, "Delete chats", onClick = act { actions.delete(chosen) })
+        BarIcon(Icons.Outlined.Delete, "Delete", onClick = act { actions.delete(chosen) })
         BarIcon(Icons.Outlined.NotificationsOff, "Mute or unmute", onClick = act { actions.flag(chosen, ContactFlag.MUTED) })
         BarIcon(Icons.Outlined.Archive, "Archive or unarchive", onClick = act { actions.flag(chosen, ContactFlag.ARCHIVED) })
         Box {

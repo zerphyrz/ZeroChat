@@ -37,6 +37,7 @@ import androidx.compose.material.icons.outlined.Call
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.PushPin
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
@@ -100,7 +102,7 @@ internal interface ZeroChatActions {
     fun chooseTheme() = Unit
     fun toggleTexting() = Unit
     fun toggleThinking() = Unit
-    fun toggleTextsFirst() = Unit
+    fun chooseTextsFirst() = Unit
     fun chooseLength() = Unit
     fun toggleRoleplay() = Unit
     fun editScene() = Unit
@@ -127,6 +129,9 @@ internal interface ZeroChatActions {
     fun share(bubbles: List<ChatBubble>) = Unit
     fun regenerate(bubble: ChatBubble) = Unit
     fun canEdit(bubble: ChatBubble): Boolean = false
+
+    /** Goes back to [bubble]: everything after it is deleted. */
+    fun rewind(bubble: ChatBubble) = Unit
 }
 
 @Composable
@@ -158,7 +163,7 @@ internal fun ZeroChatScreen(
     suspend fun reveal(key: String) {
         val index = rows.indexOfFirst { it.key == key }
         if (index < 0) return
-        listState.animateScrollToItem((index + if (state.unanswered) 1 else 0), -120)
+        listState.animateScrollToItem(index, -120)
         highlighted = key
         delay(900)
         highlighted = null
@@ -277,7 +282,7 @@ private fun ChatBar(state: ZeroChatUiState, actions: ZeroChatActions, onSearch: 
                 else ZeroMenuItem("Text like a person", trailing = check.takeIf { state.textLikeAPerson }, onClick = act(actions::toggleTexting))
                 ZeroMenuItem("Reply length", onClick = act(actions::chooseLength))
                 ZeroMenuItem("Look in photos", onClick = act(actions::describeLook))
-                ZeroMenuItem("Texts me first", trailing = check.takeIf { state.textsFirst }, onClick = act(actions::toggleTextsFirst))
+                ZeroMenuItem("Texts me first", trailing = check.takeIf { state.textsFirst != 0 }, onClick = act(actions::chooseTextsFirst))
                 ZeroMenuItem("Think before replying", trailing = check.takeIf { state.thinks }, onClick = act(actions::toggleThinking))
                 ZeroMenuDivider()
                 ZeroMenuItem("Clear chat", onClick = act(actions::clear))
@@ -330,17 +335,21 @@ private fun SelectionBar(
     ) {
         BarIcon(Icons.AutoMirrored.Rounded.ArrowBack, "Cancel selection", onClick = onClose)
         ZText(chosen.size.toString(), 20.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
-        if (single != null) BarIcon(Icons.AutoMirrored.Rounded.Reply, "Reply", Modifier.width(44.dp), onClick = act { onReply(single) })
-        BarIcon(Icons.Outlined.StarOutline, "Star", Modifier.width(44.dp), onClick = act { actions.star(chosen) })
-        BarIcon(Icons.Outlined.Delete, "Delete", Modifier.width(44.dp), onClick = act { actions.delete(chosen) })
-        BarIcon(Icons.Outlined.ContentCopy, "Copy", Modifier.width(44.dp), size = 22.dp, onClick = act { actions.copy(chosen) })
+        val slot = Modifier.width(if (single == null) 44.dp else 40.dp) // seven icons still fit a narrow phone
+        if (single != null) {
+            if (actions.canEdit(single)) BarIcon(Icons.Outlined.Edit, "Edit", slot, size = 22.dp, onClick = act { onEdit(single) })
+            BarIcon(Icons.Rounded.History, "Rewind chat to here", slot, onClick = act { actions.rewind(single) })
+            BarIcon(Icons.AutoMirrored.Rounded.Reply, "Reply", slot, onClick = act { onReply(single) })
+        }
+        BarIcon(Icons.Outlined.StarOutline, "Star", slot, onClick = act { actions.star(chosen) })
+        BarIcon(Icons.Outlined.Delete, "Delete", slot, onClick = act { actions.delete(chosen) })
+        BarIcon(Icons.Outlined.ContentCopy, "Copy", slot, size = 22.dp, onClick = act { actions.copy(chosen) })
         Box {
             BarIcon(Icons.Rounded.MoreVert, "More options", Modifier.width(44.dp)) { menu = true }
             ZeroMenu(menu, { menu = false }, minWidth = 180.dp) {
                 fun pick(action: () -> Unit): () -> Unit = { menu = false; action(); onClose() }
                 if (single != null) {
                     ZeroMenuItem(if (state.pinnedKey == single.key) "Unpin" else "Pin", onClick = pick { actions.pin(single) })
-                    if (actions.canEdit(single)) ZeroMenuItem("Edit", onClick = pick { onEdit(single) })
                     if (!single.mine) ZeroMenuItem("Ask for another reply", onClick = pick { actions.regenerate(single) })
                 }
                 ZeroMenuItem("Share", onClick = pick { actions.share(chosen) })

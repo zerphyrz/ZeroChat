@@ -57,6 +57,7 @@ class SpontaneousWorker(
     private val providerManager: me.rerere.ai.provider.ProviderManager by inject()
     private val zeroChatStore: me.rerere.rikkahub.service.zero.ZeroChatStore by inject()
     private val spontaneousStateStore: SpontaneousMessagingStateStore by inject()
+    private val firstTexter: me.rerere.rikkahub.service.zero.FirstTexter by inject()
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val settings = try {
@@ -65,6 +66,9 @@ class SpontaneousWorker(
             Log.e(TAG, "Failed to load hydrated settings for spontaneous messaging", e)
             return@withContext Result.retry()
         }
+
+        // Contacts on a schedule still write now and then when the phone has stopped the service that keeps it.
+        runCatching { firstTexter.tick() }.onFailure { Log.w(TAG, "Scheduled texts failed", it) }
 
         runCatching {
             process(settings)

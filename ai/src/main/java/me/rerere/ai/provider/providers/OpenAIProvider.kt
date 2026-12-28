@@ -13,6 +13,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.putJsonArray
 import me.rerere.ai.provider.ImageGenerationParams
 import me.rerere.ai.provider.Modality
 import me.rerere.ai.provider.Model
@@ -47,6 +50,7 @@ import me.rerere.common.http.urlHostOrNull
 import me.rerere.common.platform.PlatformHttpClient
 import me.rerere.common.platform.PlatformHttpProxy
 import me.rerere.common.platform.PlatformHttpRequest
+import me.rerere.common.platform.PlatformHttpResponse
 import me.rerere.common.platform.PlatformMediaEncoder
 import kotlin.uuid.Uuid
 
@@ -391,62 +395,91 @@ class OpenAIProvider(
 
         val key = selectKey(providerSetting).value
 
-        val requestBody = json.encodeToString(
-            buildJsonObject {
-                put("model", params.model.modelId)
-                put("prompt", params.prompt)
-                // DALL-E 3 only supports n=1, DALL-E 2 supports up to 10
-                val isDalle3 = params.model.modelId.contains("dall-e-3", ignoreCase = true)
-                put("n", if (isDalle3) 1 else params.numOfImages.coerceIn(1, 10))
-                put("response_format", "b64_json")
-                // DALL-E 3: 1024x1024, 1792x1024, 1024x1792
-                // DALL-E 2: 256x256, 512x512, 1024x1024
-                put(
-                    "size", when {
-                        isDalle3 -> when (params.aspectRatio) {
-                            ImageAspectRatio.SQUARE -> "1024x1024"
-                            ImageAspectRatio.LANDSCAPE -> "1792x1024"
-                            ImageAspectRatio.PORTRAIT -> "1024x1792"
-                        }
-                        else -> "1024x1024" // DALL-E 2 only supports square
-                    }
-                )
-            }.mergeCustomBody(params.customBody)
-        )
-
-        val response = platformHttpClient.execute(
+        suspend fun post(path: String, body: JsonObject): PlatformHttpResponse = platformHttpClient.execute(
             PlatformHttpRequest(
                 method = "POST",
-                url = "${providerSetting.baseUrl}/images/generations",
+                url = "${providerSetting.baseUrl}/$path",
                 headers = params.customHeaders.toHeaderMap()
                     .withReferHeaders(providerSetting.baseUrl)
                     .withAuthAndJson(key),
-                body = requestBody.encodeToByteArray(),
+                body = json.encodeToString(body.mergeCustomBody(params.customBody)).encodeToByteArray(),
                 mediaType = "application/json",
                 proxy = providerSetting.proxy.toPlatformProxy()
             )
         )
-        if (response.statusCode !in 200..299) {
-            error("Failed to generate image: ${response.statusCode} ${response.body.decodeToString()}")
+
+        // DALL-E 3 only supports n=1, DALL-E 2 supports up to 10
+        val isDalle3 = params.model.modelId.contains("dall-e-3", ignoreCase = true)
+        val basics = buildJsonObject {
+            put("model", params.model.modelId)
+            put("prompt", params.prompt)
+            put("n", if (isDalle3) 1 else params.numOfImages.coerceIn(1, 10))
         }
-
-        val bodyStr = response.body.decodeToString()
-        val bodyJson = json.parseToJsonElement(bodyStr).jsonObject
-        val data = bodyJson["data"]?.jsonArray ?: error("No data in response")
-
-        val items = data.map { imageJson ->
-            val imageObj = imageJson.jsonObject
-            val b64Json = imageObj["b64_json"]?.jsonPrimitive?.contentOrNull
-                ?: error("No b64_json in response")
-
-            ImageGenerationItem(
-                data = b64Json,
-                mimeType = "image/png"
+        val detailed = buildJsonObject {
+            basics.forEach { (name, value) -> put(name, value) }
+            put("response_format", "b64_json")
+            // DALL-E 3: 1024x1024, 1792x1024, 1024x1792
+            // DALL-E 2: 256x256, 512x512, 1024x1024
+            put(
+                "size", when {
+                    isDalle3 -> when (params.aspectRatio) {
+                        ImageAspectRatio.SQUARE -> "1024x1024"
+                        ImageAspectRatio.LANDSCAPE -> "1792x1024"
+                        ImageAspectRatio.PORTRAIT -> "1024x1792"
+                    }
+                    else -> "1024x1024" // DALL-E 2 only supports square
+                }
             )
         }
 
-        ImageGenerationResult(items = items)
+        var response = post("images/generations", detailed)
+        // Many models refuse response_format or a fixed size, so ask again with only what every one of them knows.
+        if (response.statusCode == 400 || response.statusCode == 422) response = post("images/generations", basics)
+        if (response.statusCode in 200..299) {
+            val data = response.jsonBody()?.get("data")?.jsonArrayOrNull.orEmpty().mapNotNull { it.jsonObjectOrNull }
+            val images = data.mapNotNull { image ->
+                image["b64_json"]?.jsonPrimitiveOrNull?.contentOrNull?.ifBlank { null }
+                    ?: image["url"]?.jsonPrimitiveOrNull?.contentOrNull?.ifBlank { null }
+            }
+            if (images.isEmpty()) error("No image in response")
+            return@withContext ImageGenerationResult(images.map { toImageItem(it, providerSetting) })
+        }
+
+        // Models that draw inside a chat are only reachable there on most gateways.
+        val problem = "Failed to generate image: ${response.statusCode} ${response.body.decodeToString()}"
+        if (response.statusCode !in setOf(400, 404, 405, 422, 501)) error(problem)
+        val chat = post("chat/completions", buildJsonObject {
+            put("model", params.model.modelId)
+            putJsonArray("modalities") { add("image"); add("text") }
+            putJsonArray("messages") {
+                addJsonObject {
+                    put("role", "user")
+                    put("content", params.prompt)
+                }
+            }
+        })
+        val images = if (chat.statusCode in 200..299) chat.jsonBody()?.let(::imagesInChatReply).orEmpty() else emptyList()
+        if (images.isEmpty()) error(problem)
+        ImageGenerationResult(images.map { toImageItem(it, providerSetting) })
     }
+
+    private fun PlatformHttpResponse.jsonBody(): JsonObject? =
+        runCatching { json.parseToJsonElement(body.decodeToString()).jsonObjectOrNull }.getOrNull()
+
+    /** @param image base64, a data URL or a link; servers differ. */
+    private suspend fun toImageItem(image: String, provider: ProviderSetting.OpenAI): ImageGenerationItem {
+        if (!image.startsWith("http")) {
+            val type = image.substringBefore(";base64,", "").removePrefix("data:").ifBlank { "image/png" }
+            return ImageGenerationItem(data = image.substringAfter("base64,"), mimeType = type)
+        }
+        // The key stays home: links often lead to another company's storage.
+        val file = platformHttpClient.execute(
+            PlatformHttpRequest(method = "GET", url = image, proxy = provider.proxy.toPlatformProxy())
+        )
+        if (file.statusCode !in 200..299 || file.body.isEmpty()) error("Failed to download the image: ${file.statusCode}")
+        return ImageGenerationItem(data = kotlin.io.encoding.Base64.encode(file.body), mimeType = "image/png")
+    }
+
     override suspend fun createEmbedding(
         providerSetting: ProviderSetting.OpenAI,
         input: List<String>,
@@ -488,6 +521,20 @@ class OpenAIProvider(
                 ?: error("No embedding in response")
         }
     }
+}
+
+private val IMAGE_IN_TEXT = Regex("""!\[[^\]]*]\(\s*(data:image/[^)\s]+|https?://[^)\s]+)""")
+
+/** Pictures in a chat reply: a list of their own, content parts, or markdown inside the text. */
+internal fun imagesInChatReply(reply: JsonObject): List<String> {
+    val message = reply["choices"]?.jsonArrayOrNull?.firstOrNull()?.jsonObjectOrNull?.get("message")?.jsonObjectOrNull ?: return emptyList()
+    val content = message["content"]
+    val parts = message["images"]?.jsonArrayOrNull.orEmpty() + content?.jsonArrayOrNull.orEmpty()
+    val listed = parts.mapNotNull { part ->
+        val image = part.jsonObjectOrNull?.get("image_url") ?: return@mapNotNull null
+        (image.jsonObjectOrNull?.get("url") ?: image).jsonPrimitiveOrNull?.contentOrNull
+    }
+    return listed.ifEmpty { IMAGE_IN_TEXT.findAll(content?.jsonPrimitiveOrNull?.contentOrNull.orEmpty()).map { it.groupValues[1] }.toList() }
 }
 
 internal data class OpenAIProviderContextLimits(

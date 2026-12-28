@@ -1,6 +1,7 @@
 package me.rerere.rikkahub.ui.pages.zero
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -100,8 +101,12 @@ internal fun BubbleMeta(
     starred: Boolean,
     color: Color,
     modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null,
 ) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        if (onRetry == null) modifier else modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "Try again", onClick = onRetry),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (starred) Icon(Icons.Rounded.Star, "Starred", tint = color, modifier = Modifier.padding(end = 3.dp).size(12.dp))
         if (pinned) Icon(ZeroIcons.Pin, "Pinned", tint = color, modifier = Modifier.padding(end = 3.dp).size(12.dp))
         ZText(time, 11.sp, color = color)

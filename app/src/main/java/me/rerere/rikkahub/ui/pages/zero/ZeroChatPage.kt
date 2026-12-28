@@ -2,7 +2,12 @@ package me.rerere.rikkahub.ui.pages.zero
 
 import android.content.ActivityNotFoundException
 import android.content.Context
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Intent
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.net.Uri
 import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
@@ -36,6 +41,8 @@ import me.rerere.ai.ui.UIMessagePart
 import me.rerere.rikkahub.Screen
 import me.rerere.rikkahub.navigation.ChatRouteTarget
 import me.rerere.rikkahub.service.ChatPersistenceMode
+import me.rerere.rikkahub.service.zero.MAX_UNANSWERED
+import me.rerere.rikkahub.service.zero.NOW_AND_THEN
 import me.rerere.rikkahub.service.zero.PhotoSource
 import me.rerere.rikkahub.ui.components.ai.prepareImportedPickerFiles
 import me.rerere.rikkahub.ui.components.ui.ToastType
@@ -50,11 +57,33 @@ import org.koin.core.parameter.parametersOf
 import java.io.File
 import kotlin.uuid.Uuid
 
-private enum class ChatDialog { DISAPPEARING, THEME, CLEAR, DELETE_CHAT, LENGTH, LOOK, PHOTOS, SCENE }
+private enum class ChatDialog { DISAPPEARING, THEME, CLEAR, DELETE_CHAT, LENGTH, LOOK, PHOTOS, SCENE, TEXTS_FIRST }
 
 internal val DISAPPEARING = listOf(
     Choice(0L, "Off"), Choice(86_400L, "24 hours"), Choice(604_800L, "7 days"), Choice(7_776_000L, "90 days"),
 )
+
+private val TEXTS_FIRST = listOf(
+    Choice(0, "Off"), Choice(1, "Every minute"), Choice(5, "Every 5 minutes"), Choice(15, "Every 15 minutes"),
+    Choice(60, "Every hour"), Choice(NOW_AND_THEN, "Now and then"),
+)
+
+/** Asks for what texting on a schedule needs: notifications, and not being put to sleep by the phone. */
+@Composable
+private fun rememberStayAwake(): () -> Unit {
+    val context = LocalContext.current
+    val battery = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+    fun askBattery() {
+        if (context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)) return
+        @SuppressLint("BatteryLife")
+        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:${context.packageName}".toUri())
+        runCatching { battery.launch(intent) }
+    }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { askBattery() }
+    return {
+        if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS) else askBattery()
+    }
+}
 
 @Composable
 fun ZeroChatPage(target: ChatRouteTarget) {
@@ -70,6 +99,8 @@ fun ZeroChatPage(target: ChatRouteTarget) {
     var dialog by remember { mutableStateOf<ChatDialog?>(null) }
     var making by remember { mutableStateOf<ChatBubble?>(null) }
     var deleting by remember { mutableStateOf<List<ChatBubble>>(emptyList()) }
+    var rewinding by remember { mutableStateOf<ChatBubble?>(null) }
+    val stayAwake = rememberStayAwake()
 
     fun import(uris: List<Uri>, done: () -> Unit = {}) {
         if (uris.isEmpty()) return
@@ -134,7 +165,7 @@ fun ZeroChatPage(target: ChatRouteTarget) {
             override fun chooseTheme() { dialog = ChatDialog.THEME }
             override fun toggleTexting() = vm.toggleTexting()
             override fun toggleThinking() = vm.toggleThinking()
-            override fun toggleTextsFirst() = vm.toggleTextsFirst()
+            override fun chooseTextsFirst() { dialog = ChatDialog.TEXTS_FIRST }
             override fun toggleRoleplay() { if (vm.state.value.roleplay) vm.setRoleplay(false) else dialog = ChatDialog.SCENE }
             override fun editScene() { dialog = ChatDialog.SCENE }
             override fun chooseLength() { dialog = ChatDialog.LENGTH }
@@ -196,6 +227,7 @@ fun ZeroChatPage(target: ChatRouteTarget) {
             override fun share(bubbles: List<ChatBubble>) = context.shareText(bubbles.joinToString("\n") { it.summary })
             override fun regenerate(bubble: ChatBubble) = vm.regenerate(bubble)
             override fun canEdit(bubble: ChatBubble) = vm.canEdit(bubble)
+            override fun rewind(bubble: ChatBubble) { rewinding = bubble }
         }
     }
 
@@ -229,11 +261,22 @@ fun ZeroChatPage(target: ChatRouteTarget) {
             onDismiss = { dialog = null }, onConfirm = vm::clear,
         )
 
-        ChatDialog.DELETE_CHAT -> ConfirmDialog(
-            "Delete this chat?", "The chat will be removed. ${state.name} stays in your contacts.", "Delete chat",
+        ChatDialog.DELETE_CHAT -> DeleteChatDialog(
+            "Delete chat with ${state.name}?", "Delete contact", "Delete this chat only",
             onDismiss = { dialog = null },
-            onConfirm = { vm.deleteChat(); nav.backToHome() },
+            onContact = { vm.deleteContact(); nav.backToHome() },
+            onChat = { vm.deleteChat(); nav.backToHome() },
         )
+
+        ChatDialog.TEXTS_FIRST -> ChoiceDialog(
+            "Texts me first",
+            (if (state.bubbles.isEmpty()) "Send the first message yourself, then this starts. " else "") +
+                "How long it stays quiet before ${state.name} writes. Every text uses your API credit. After $MAX_UNANSWERED texts without an answer they wait for you.",
+            TEXTS_FIRST, state.textsFirst, { dialog = null },
+        ) { minutes ->
+            vm.setTextsFirst(minutes)
+            if (minutes > 0) stayAwake()
+        }
 
         ChatDialog.LENGTH -> ReplyLengthDialog(state.replyLength, { dialog = null }, vm::setReplyLength)
         ChatDialog.SCENE -> TextDialog(
@@ -247,6 +290,12 @@ fun ZeroChatPage(target: ChatRouteTarget) {
         )
 
         null -> Unit
+    }
+    rewinding?.let { bubble ->
+        ConfirmDialog(
+            "Rewind to here?", "Everything after this message is deleted for good.", "Rewind",
+            onDismiss = { rewinding = null }, onConfirm = { vm.rewind(bubble) },
+        )
     }
     if (deleting.isNotEmpty()) {
         val bubbles = deleting

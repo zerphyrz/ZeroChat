@@ -39,7 +39,7 @@ class ContactPhotosTest {
         assertArrayEquals("PICTURE".encodeToByteArray(), HordePhotos(horde).create("mirror selfie"))
         assertEquals(3, checks)
         val sent = horde.seen.first().body!!.decodeToString()
-        assertTrue(sent, "mirror selfie ###" in sent && "\"nsfw\":false" in sent && "\"shared\":false" in sent)
+        assertTrue(sent, "mirror selfie" !in sent && "candid portrait" in sent && "\"nsfw\":false" in sent && "\"shared\":false" in sent)
         assertTrue(horde.seen.none { it.method == "DELETE" })
     }
 
@@ -58,6 +58,13 @@ class ContactPhotosTest {
         assertEquals(2, posts)
         assertTrue("models" !in horde.seen.last { it.method == "POST" }.body!!.decodeToString())
         assertEquals(1, horde.seen.count { it.method == "DELETE" })
+    }
+
+    @Test
+    fun onlyPeopleAreTurnedIntoPortraits() {
+        val her = hordePrompt("Blurry mirror selfie of a goth woman, 25, black bob")
+        assertTrue(her, her.startsWith("RAW color photo, candid portrait of a goth woman, 25, black bob, head and shoulders"))
+        assertTrue("portrait" !in hordePrompt("a messy desk with candles") && "shoulders" !in hordePrompt("a messy desk with candles"))
     }
 
     @Test
@@ -88,7 +95,7 @@ class ContactPhotosTest {
         }
         HordePhotos(horde, key = { "mine" }).create("a desk", notes::add)
         assertEquals(3, posts)
-        assertTrue(notes.toString(), notes.last() == "Waiting in line, about 5 min")
+        assertTrue(notes.toString(), notes.last() == "Waiting in line, up to 5 min")
         assertTrue(horde.seen.filter { "/generate/" in it.url }.all { it.headers["apikey"] == "mine" })
     }
 

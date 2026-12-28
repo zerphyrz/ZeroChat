@@ -173,6 +173,14 @@
           android:value="Keeps a user-initiated OAuth loopback callback alive while the system browser completes account sign-in" />
     </service>
     <service
+        android:name=".service.zero.FirstTextService"
+        android:exported="false"
+        android:foregroundServiceType="specialUse">
+      <property
+          android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+          android:value="Lets AI contacts write first after a quiet time the user picked, down to one minute" />
+    </service>
+    <service
         android:name=".service.WebServerService"
         android:exported="false"
         android:foregroundServiceType="specialUse">

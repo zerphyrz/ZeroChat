@@ -308,6 +308,7 @@ class RouteActivity : ComponentActivity() {
     private val highlighter by inject<Highlighter>()
     private val settingsStore by inject<SettingsStore>()
     private val spontaneousMessagingStateStore by inject<SpontaneousMessagingStateStore>()
+    private val zeroChatStore by inject<me.rerere.rikkahub.service.zero.ZeroChatStore>()
     private val chatService by inject<me.rerere.rikkahub.service.ChatService>()
     private val conversationRepo by inject<me.rerere.rikkahub.data.repository.ConversationRepository>()
     internal var navStack by mutableStateOf<NavHostController?>(null)
@@ -317,6 +318,11 @@ class RouteActivity : ComponentActivity() {
     private var pendingShareIntent by mutableStateOf<ResolvedSharePayload?>(null)
     private var initialChatScreen by mutableStateOf<Screen?>(null)
     private var hasSuccessfulReplyBeforeSetup by mutableStateOf<Boolean?>(null)
+
+    override fun onStart() {
+        super.onStart()
+        me.rerere.rikkahub.service.zero.FirstTextService.sync(this, zeroChatStore)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         try {

@@ -137,13 +137,21 @@ fun ZeroHomePage(vm: ZeroHomeVM = koinViewModel()) {
     if (editingThought) ThoughtDialog(state.thought, { editingThought = false }, vm::setThought)
     if (deleting.isNotEmpty()) {
         val chats = deleting
-        ConfirmDialog(
-            if (chats.size == 1) "Delete chat with ${chats.single().name}?" else "Delete ${chats.size} chats?",
-            "This also deletes past chats with them. Your contacts stay.", "Delete",
-            onDismiss = { deleting = emptyList() }, onConfirm = { vm.deleteChats(chats) },
-        )
+        DeleteContactsDialog(chats, state.chats.size, { deleting = emptyList() }, { vm.deleteContacts(chats) }) { vm.deleteChats(chats) }
     }
 }
+
+@Composable
+internal fun DeleteContactsDialog(
+    chosen: List<HomeChat>, total: Int, onDismiss: () -> Unit, onContact: () -> Unit, onChat: () -> Unit,
+) = DeleteChatDialog(
+    if (chosen.size == 1) "Delete ${chosen.single().name}?" else "Delete ${chosen.size} contacts?",
+    if (chosen.size == 1) "Delete contact" else "Delete contacts",
+    (if (chosen.size == 1) "Delete chats only" else "Delete their chats only").takeIf { chosen.any { it.conversationId != null } },
+    "Deleting the contact also deletes their chats, photos and memories." +
+        if (chosen.size >= total) " The app needs at least one contact, so a new Zero will take their place." else "",
+    onDismiss, onContact, onChat,
+)
 
 @Composable
 internal fun ThoughtDialog(thought: String, onDismiss: () -> Unit, onSave: (String) -> Unit) =

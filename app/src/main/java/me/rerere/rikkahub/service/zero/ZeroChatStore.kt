@@ -48,6 +48,8 @@ data class ZeroChatState(
     /** Contacts that write scenes instead of texts, and where each story starts. */
     val roleplay: Set<String> = emptySet(),
     val scenes: Map<String, String> = emptyMap(),
+    /** Contacts that write by themselves after this many quiet minutes. */
+    val textEvery: Map<String, Int> = emptyMap(),
     val chatTheme: Int = 0,
     val drafts: Map<String, String> = emptyMap(),
 ) {
@@ -55,6 +57,15 @@ data class ZeroChatState(
 
     /** Whether this contact's replies arrive as separate bubbles. */
     fun splits(contact: Uuid): Boolean = textLikeAPerson && !roleplays(contact)
+
+    /** Forgets everything about deleted contacts and their chats. */
+    fun without(contacts: Set<String>, chats: Set<String>) = copy(
+        lastRead = lastRead - chats, pinnedBubbles = pinnedBubbles - chats, disappearingSeconds = disappearingSeconds - chats,
+        drafts = drafts - chats, starred = starred.filterNot { it.conversationId in chats },
+        muted = muted - contacts, pinned = pinned - contacts, favorites = favorites - contacts, archived = archived - contacts,
+        locked = locked - contacts, looks = looks - contacts, roleplay = roleplay - contacts, scenes = scenes - contacts,
+        textEvery = textEvery - contacts,
+    )
 }
 
 class ZeroChatStore(context: Context) {

@@ -71,6 +71,12 @@ val appModule = module {
         me.rerere.rikkahub.service.zero.ContactPhotos(androidContext(), get<AppScope>(), get(), get(), get(), get(), get())
     }
 
+    single {
+        me.rerere.rikkahub.service.zero.ContactRemover(get<AppScope>(), get(), get(), get(), get(), get(), get(), get())
+    }
+
+    single { me.rerere.rikkahub.service.zero.FirstTexter(get(), get(), get(), get(), get()) }
+
     single { me.rerere.rikkahub.service.zero.ReplyWarmup(scope = get<AppScope>(), client = get()) }
 
     single {

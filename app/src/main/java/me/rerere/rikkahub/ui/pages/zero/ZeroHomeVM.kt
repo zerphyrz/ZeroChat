@@ -28,6 +28,7 @@ import me.rerere.rikkahub.data.repository.ConversationRepository
 import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.service.zero.DEFAULT_APP_NAME
 import me.rerere.rikkahub.service.zero.ContactPhotos
+import me.rerere.rikkahub.service.zero.ContactRemover
 import me.rerere.rikkahub.service.zero.PhotoSource
 import me.rerere.rikkahub.service.zero.ReplyLength
 import me.rerere.rikkahub.service.zero.StarredMessage
@@ -89,6 +90,7 @@ class ZeroHomeVM(
     private val messenger: ZeroMessenger,
     private val store: ZeroChatStore,
     private val photos: ContactPhotos,
+    private val contacts: ContactRemover,
 ) : ViewModel() {
     private data class Preview(val updated: Long, val split: Boolean, val bubbles: List<ChatBubble>, val title: String)
 
@@ -246,6 +248,8 @@ class ZeroHomeVM(
             conversations.getConversationHeads().first().filter { it.assistantId in ids }.forEach(chatService::deleteConversation)
         }
     }
+
+    fun deleteContacts(chats: Collection<HomeChat>) = contacts.remove(chats.mapTo(mutableSetOf()) { Uuid.parse(it.contactId) })
 
     fun pastChats(contactId: String): Flow<List<PastChat>> = conversations.getConversationHeads().map { heads ->
         heads.filter { it.assistantId.toString() == contactId }.sortedByDescending { it.updateAt }

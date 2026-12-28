@@ -54,6 +54,10 @@ class ZeroMessenger(
 
     fun userTyping(id: Uuid) = lastTyping.update { it + (id to clock()) }
 
+    /** Nothing is being sent or answered here, and nobody is typing. */
+    fun quiet(id: Uuid): Boolean = synchronized(lock) { id !in workers } && mutableOutbox.value[id].isNullOrEmpty() &&
+        lastTyping.value[id]?.let { clock() - it < STILL_TYPING_MS } != true
+
     fun send(id: Uuid, parts: List<UIMessagePart>) {
         lastTyping.update { it - id }
         mutableOutbox.update { it + (id to it[id].orEmpty() + OutgoingMessage(parts = parts, createdAt = clock())) }
@@ -121,6 +125,7 @@ class ZeroMessenger(
     internal companion object {
         const val SEND_PAUSE_MS = 200L
         const val TYPING_PAUSE_MS = 1_200L
+        const val STILL_TYPING_MS = 20_000L
         const val MAX_PAUSE_MS = 4_000L
     }
 }

@@ -42,9 +42,10 @@ val viewModelModule = module {
             store = get(),
             warmup = get(),
             photos = get(),
+            contacts = get(),
         )
     }
-    viewModel { me.rerere.rikkahub.ui.pages.zero.ZeroHomeVM(get(), get(), get(), get(), get(), get()) }
+    viewModel { me.rerere.rikkahub.ui.pages.zero.ZeroHomeVM(get(), get(), get(), get(), get(), get(), get()) }
     viewModel { me.rerere.rikkahub.ui.pages.zero.ZeroSetupVM(get(), get(), get()) }
     viewModel<SettingVM> {
         SettingVM(

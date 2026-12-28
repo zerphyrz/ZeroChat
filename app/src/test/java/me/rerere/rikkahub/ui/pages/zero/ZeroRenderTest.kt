@@ -57,7 +57,7 @@ class ZeroRenderTest {
         override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
     }, null, false)
 
-    private fun render(name: String, dark: Boolean = true, content: @Composable () -> Unit) {
+    private fun render(name: String, dark: Boolean = true, touch: ((View) -> Unit)? = null, content: @Composable () -> Unit) {
         assumeTrue(output != null)
         output?.mkdirs()
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
@@ -78,6 +78,10 @@ class ZeroRenderTest {
                 View.MeasureSpec.makeMeasureSpec(2400, View.MeasureSpec.EXACTLY),
             )
             view.layout(0, 0, 1080, 2400)
+        }
+        if (touch != null) {
+            touch(view)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(800))
         }
         val bitmap = Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888)
         view.draw(Canvas(bitmap))
@@ -114,6 +118,34 @@ class ZeroRenderTest {
 
     @Test
     fun chatDark() = render("chat") { ZeroChatScreen(chat(), TextFieldValue(""), {}, emptyList(), object : ZeroChatActions {}) }
+
+    /** Holding a bubble shows the pencil and the rewind arrow, also on a narrow phone. */
+    @Test
+    fun chatSelected() {
+        val asked = bubble(true, "send me a pic").copy(delivery = Delivery.SENT)
+        var retried = 0
+        val actions = object : ZeroChatActions {
+            override fun canEdit(bubble: ChatBubble) = true
+            override fun retry() { retried++ }
+        }
+        val state = chat().copy(pinnedKey = null, unanswered = true, bubbles = listOf(bubble(false, "morning"), asked))
+        val screen = @Composable { ZeroChatScreen(state, TextFieldValue(""), {}, emptyList(), actions) }
+        render("chat_unanswered", touch = { it.press(983f, 2208f, 40) }, content = screen)
+        org.junit.Assert.assertEquals("tapping the single tick asks again", 1, retried)
+        render("chat_unanswered", touch = { it.press(650f, 2190f, 40) }, content = screen)
+        org.junit.Assert.assertEquals("so does tapping the message", 2, retried)
+        render("chat_selected", touch = { it.press(650f, 2190f, 700) }, content = screen)
+        org.junit.Assert.assertEquals(2, retried)
+    }
+
+    private fun View.press(x: Float, y: Float, millis: Long) {
+        val start = android.os.SystemClock.uptimeMillis()
+        fun send(action: Int, at: Long) = android.view.MotionEvent.obtain(start, at, action, x, y, 0).let { dispatchTouchEvent(it); it.recycle() }
+        send(android.view.MotionEvent.ACTION_DOWN, start)
+        if (millis > 400) Thread.sleep(millis) // the long press timer runs on real time
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+        send(android.view.MotionEvent.ACTION_UP, start + millis)
+    }
 
     @Test
     fun chatLong() {

@@ -52,6 +52,21 @@ internal fun ConfirmDialog(
     }
 }
 
+/** Deleting a chat leaves the contact, which is easy to mistake for nothing happening, so both are offered. */
+@Composable
+internal fun DeleteChatDialog(
+    title: String, contact: String, chat: String?, text: String = "Deleting the contact also deletes their chats, photos and memories.",
+    onDismiss: () -> Unit, onContact: () -> Unit, onChat: () -> Unit,
+) = DialogCard(onDismiss) {
+    ZText(title, 20.sp, maxLines = 4)
+    ZText(text, 15.sp, color = zero.secondary, maxLines = 6)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        TextAction(contact, zero.danger) { onDismiss(); onContact() }
+        if (chat != null) TextAction(chat, zero.danger) { onDismiss(); onChat() }
+        TextAction("Cancel", onClick = onDismiss)
+    }
+}
+
 data class Choice<T>(val value: T, val label: String, val swatch: Color? = null)
 
 @Composable

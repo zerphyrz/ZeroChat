@@ -41,6 +41,9 @@ import me.rerere.rikkahub.navigation.ChatRouteTarget
 import me.rerere.rikkahub.service.ChatPersistenceMode
 import me.rerere.rikkahub.service.ChatService
 import me.rerere.rikkahub.service.zero.ContactPhotos
+import me.rerere.rikkahub.service.zero.ContactRemover
+import me.rerere.rikkahub.service.zero.FirstTextService
+import me.rerere.rikkahub.service.zero.NOW_AND_THEN
 import me.rerere.rikkahub.service.zero.PhotoSource
 import me.rerere.rikkahub.service.zero.ReplyLength
 import me.rerere.rikkahub.service.zero.ReplyWarmup
@@ -73,7 +76,8 @@ data class ZeroChatUiState(
     val roleplay: Boolean = false,
     val scene: String = "",
     val thinks: Boolean = false,
-    val textsFirst: Boolean = false,
+    /** Minutes of silence before the contact writes, 0 for never, or [NOW_AND_THEN]. */
+    val textsFirst: Int = 0,
     val replyLength: ReplyLength = ReplyLength.NATURAL,
     val photoSource: PhotoSource = PhotoSource.FREE,
     val look: String = "",
@@ -97,6 +101,7 @@ class ZeroChatVM(
     private val store: ZeroChatStore,
     private val warmup: ReplyWarmup,
     private val photos: ContactPhotos,
+    private val contacts: ContactRemover,
 ) : ViewModel() {
     val conversationId: Uuid = Uuid.parse(id)
     private val chatKey = conversationId.toString()
@@ -136,13 +141,15 @@ class ZeroChatVM(
             messages, contact.name.ifBlank { "Zero" }, outbox, local.splits(contact.id), replying = live.replying,
             shown = reveal::count,
         )
+        val unanswered = live.loaded && !busy && outbox.isEmpty() && last != null && !hidden && !answered(last)
+        val asked = messages.lastOrNull { it.role == MessageRole.USER }?.id
         ZeroChatUiState(
             contactId = contact.id,
             name = contact.name.ifBlank { "Zero" },
             avatar = contact.avatar,
-            bubbles = bubbles,
+            bubbles = if (unanswered) bubbles.map { if (it.messageId == asked) it.copy(delivery = Delivery.SENT) else it } else bubbles,
             typing = live.loaded && (live.replying || hidden || (live.generating && last?.role != MessageRole.USER)),
-            unanswered = live.loaded && !busy && outbox.isEmpty() && last != null && !hidden && !answered(last),
+            unanswered = unanswered,
             loaded = live.loaded,
             starred = local.starred.mapTo(mutableSetOf()) { it.key },
             pinnedKey = local.pinnedBubbles[chatKey],
@@ -156,7 +163,7 @@ class ZeroChatVM(
             replyLength = local.replyLength,
             photoSource = local.photoSource,
             look = local.looks[contact.id.toString()].orEmpty(),
-            textsFirst = contact.enableSpontaneous,
+            textsFirst = local.textEvery[contact.id.toString()] ?: if (contact.enableSpontaneous) NOW_AND_THEN else 0,
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, ZeroChatUiState())
 
@@ -258,15 +265,21 @@ class ZeroChatVM(
         reveal.update { it.copy(known = it.known + conversation.value.currentMessages.map { m -> m.id }) }
     }
 
-    /** Only the newest message can be edited; the reply to it is written again. */
-    fun canEdit(bubble: ChatBubble): Boolean =
-        bubble.mine && bubble.text.isNotEmpty() && bubble.messageId != null &&
-            bubble.messageId == conversation.value.currentMessages.lastOrNull { it.role == MessageRole.USER }?.id
+    fun canEdit(bubble: ChatBubble): Boolean = bubble.text.isNotEmpty() && bubble.messageId != null && (bubble.mine || bubble.image == null)
 
+    /** The newest own message gets a new reply. Anything else just reads differently from now on. */
     fun edit(bubble: ChatBubble, text: String) {
         val message = conversation.value.currentMessages.firstOrNull { it.id == bubble.messageId } ?: return
         if (text.isBlank()) return
         viewModelScope.launch {
+            val newest = conversation.value.currentMessages.lastOrNull { it.role == MessageRole.USER }
+            if (message.id != newest?.id) {
+                val interrupted = chatService.isGenerating(conversationId)
+                chatService.stopGeneration(conversationId)
+                chatService.replaceConversationHistory(conversationId) { it.withEditedBubble(bubble, text, split()) }
+                if (interrupted && conversation.value.currentMessages.lastOrNull()?.role == MessageRole.USER) retry()
+                return@launch
+            }
             val parts = message.parts.filterNot { it is UIMessagePart.Text } +
                 UIMessagePart.Text(withReplyQuote(bubble.quote?.text, text.trim()))
             chatService.editMessage(conversationId, message.id, parts)
@@ -275,9 +288,22 @@ class ZeroChatVM(
         }
     }
 
+    private fun split() = store.state.value.splits(conversation.value.assistantId)
+
+    /** Goes back to [bubble] as if nothing after it was ever said. */
+    fun rewind(bubble: ChatBubble) {
+        val removed = state.value.bubbles.dropWhile { it.key != bubble.key }.drop(1).filter { it.messageId != null }
+        viewModelScope.launch {
+            chatService.stopGeneration(conversationId)
+            chatService.replaceConversationHistory(conversationId) { it.rewoundTo(bubble, split()) }
+            reveal.update { it.copy(known = it.known + conversation.value.currentMessages.map { m -> m.id }) }
+            forgetBubbles(removed)
+        }
+    }
+
     fun delete(bubbles: List<ChatBubble>) {
         viewModelScope.launch {
-            val split = store.state.value.splits(conversation.value.assistantId)
+            val split = split()
             val before = conversation.value
             val after = before.withoutBubbles(bubbles, split)
             // Remaining bubbles of a shortened message move up, so their count has to follow.
@@ -288,14 +314,18 @@ class ZeroChatVM(
             }
             val sameLength = after.messageNodes.size == before.messageNodes.size
             chatService.replaceConversationHistory(conversationId, if (sameLength) after else after.forgetSummary())
-            removePhotos(bubbles)
-            val keys = bubbles.map { it.key }.toSet()
-            store.update { local ->
-                local.copy(
-                    starred = local.starred.filterNot { it.key in keys },
-                    pinnedBubbles = if (local.pinnedBubbles[chatKey] in keys) local.pinnedBubbles - chatKey else local.pinnedBubbles,
-                )
-            }
+            forgetBubbles(bubbles)
+        }
+    }
+
+    private fun forgetBubbles(bubbles: List<ChatBubble>) {
+        removePhotos(bubbles)
+        val keys = bubbles.map { it.key }.toSet()
+        store.update { local ->
+            local.copy(
+                starred = local.starred.filterNot { it.key in keys },
+                pinnedBubbles = if (local.pinnedBubbles[chatKey] in keys) local.pinnedBubbles - chatKey else local.pinnedBubbles,
+            )
         }
     }
 
@@ -330,6 +360,8 @@ class ZeroChatVM(
         )
     }
 
+    fun deleteContact() = contacts.remove(setOf(conversation.value.assistantId))
+
     fun star(bubbles: List<ChatBubble>) = store.update { local ->
         val name = state.value.name
         val have = local.starred.mapTo(mutableSetOf()) { it.key }
@@ -358,14 +390,16 @@ class ZeroChatVM(
         }
     }
 
-    /** Lets the contact start a conversation now and then; the schedule can be changed in the contact's settings. */
-    fun toggleTextsFirst() {
+    /** @param minutes how long the chat has to be quiet, 0 for never, or [NOW_AND_THEN] for a few times a day. */
+    fun setTextsFirst(minutes: Int) {
         val contactId = conversation.value.assistantId
+        val key = contactId.toString()
+        updateLocal { it.copy(textEvery = if (minutes > 0) it.textEvery + (key to minutes) else it.textEvery - key) }
+        FirstTextService.sync(app, store)
         settingsStore.enqueueUpdate { settings ->
             settings.copy(assistants = settings.assistants.map {
-                if (it.id == contactId) {
-                    it.copy(enableSpontaneous = !it.enableSpontaneous, spontaneousMessageMode = SpontaneousMessageMode.CONTINUE_ONLY)
-                } else it
+                if (it.id != contactId) it
+                else it.copy(enableSpontaneous = minutes == NOW_AND_THEN, spontaneousMessageMode = SpontaneousMessageMode.CONTINUE_ONLY)
             })
         }
     }

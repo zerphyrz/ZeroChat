@@ -55,6 +55,9 @@ internal fun isolatePhotos(text: String): String = PIC.replace(text) { "\n${it.v
 /** The description when [line] is a photo. */
 internal fun photoIn(line: String): String? = PIC.matchEntire(line.trim())?.groupValues?.get(1)?.trim()
 
+/** Every photo description in a message. */
+internal fun photosIn(text: String): List<String> = PIC.findAll(text).map { it.groupValues[1].trim() }.toList()
+
 /** What a photo that isn't there yet shows in its bubble. */
 data class PhotoState(val loading: Boolean, val note: String? = null)
 
