@@ -142,8 +142,11 @@ class ZeroRenderTest {
         val start = android.os.SystemClock.uptimeMillis()
         fun send(action: Int, at: Long) = android.view.MotionEvent.obtain(start, at, action, x, y, 0).let { dispatchTouchEvent(it); it.recycle() }
         send(android.view.MotionEvent.ACTION_DOWN, start)
-        if (millis > 400) Thread.sleep(millis) // the long press timer runs on real time
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis))
+        // The long press timer runs on real time, in more than one step.
+        repeat((millis / 20).toInt()) {
+            Thread.sleep(20)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
+        }
         send(android.view.MotionEvent.ACTION_UP, start + millis)
     }
 
