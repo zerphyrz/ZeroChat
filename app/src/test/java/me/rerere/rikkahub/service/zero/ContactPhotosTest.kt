@@ -112,6 +112,16 @@ class ContactPhotosTest {
     }
 
     @Test
+    fun pollinationsFallsBackWhenTheBetterModelIsDown() = runTest {
+        val server = Horde { if ("z-image" in it.body!!.decodeToString()) 503 to "{}" else 200 to """{"data":[{"b64_json":"UElD"}]}""" }
+        assertArrayEquals("PIC".encodeToByteArray(), PollinationsPhotos(server).create("sk_test", "a desk"))
+        assertEquals(2, server.seen.size)
+        val empty = Horde { 402 to """{"error":{"message":"no pollen left"}}""" }
+        assertEquals("Pollinations: no pollen left", runCatching { PollinationsPhotos(empty).create("sk_test", "a desk") }.exceptionOrNull()?.message)
+        assertEquals(1, empty.seen.size)
+    }
+
+    @Test
     fun explicitWordsNeverReachPollinations() = runTest {
         val server = Horde { 200 to """{"data":[{"b64_json":"UElD"}]}""" }
         PollinationsPhotos(server).create("sk_test", "Nude selfie, black bob")

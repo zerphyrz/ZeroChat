@@ -14,6 +14,7 @@ import kotlin.io.encoding.Base64
 
 /** An OpenAI-style picture API with a free key. https://gen.pollinations.ai/docs */
 internal class PollinationsPhotos(private val client: PlatformHttpClient) {
+    private class Unavailable : Exception()
     private class Blocked : Exception("Pollinations said no to this one. Ask for a different pic")
 
     /**
@@ -29,10 +30,16 @@ internal class PollinationsPhotos(private val client: PlatformHttpClient) {
         }
     }
 
-    private suspend fun request(key: String, description: String): ByteArray {
+    private suspend fun request(key: String, description: String): ByteArray = try {
+        request(key, description, MODEL)
+    } catch (_: Unavailable) {
+        request(key, description, SPARE_MODEL)
+    }
+
+    private suspend fun request(key: String, description: String, model: String): ByteArray {
         val body = buildJsonObject {
-            put("prompt", description)
-            put("model", "black-forest-labs/flux.1-schnell")
+            put("prompt", "$description. $LOOKS_REAL")
+            put("model", model)
             put("size", "832x1216")
         }
         val response = client.execute(
@@ -47,6 +54,7 @@ internal class PollinationsPhotos(private val client: PlatformHttpClient) {
             val problem = json?.get("error")?.jsonObjectOrNull
             val message = problem.text("message")
             if (problem.text("code") == "content_blocked" || message.orEmpty().contains("blocked by safety", true)) throw Blocked()
+            if (model != SPARE_MODEL && (response.statusCode == 404 || response.statusCode >= 500)) throw Unavailable()
             error(
                 when (response.statusCode) {
                     401 -> "Pollinations didn't accept your key"
@@ -58,6 +66,13 @@ internal class PollinationsPhotos(private val client: PlatformHttpClient) {
         val image = json?.get("data")?.jsonArrayOrNull?.firstOrNull()?.jsonObjectOrNull
         image.text("b64_json")?.let { return Base64.Mime.decode(it) }
         return client.download(image.text("url") ?: error("Pollinations sent no photo"))
+    }
+
+    private companion object {
+        /** Works with free keys and makes far more natural people than the quick draft model behind it. */
+        const val MODEL = "tongyi-mai/z-image-turbo"
+        const val SPARE_MODEL = "black-forest-labs/flux.1-schnell"
+        const val LOOKS_REAL = "Candid smartphone photo, natural skin texture, relaxed face, soft natural light, true-to-life colors"
     }
 
     private fun JsonObject?.text(name: String) = this?.get(name)?.jsonPrimitiveOrNull?.contentOrNull
