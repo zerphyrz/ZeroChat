@@ -292,8 +292,13 @@ private fun Bubble(
     val metaColor = if (mine) zero.outMeta else zero.secondary
     val pinned = state.pinnedKey == bubble.key
     val starred = bubble.key in state.starred
-    // One tick that never became two: tapping it asks for the reply again.
-    val retry = if (state.unanswered && !selecting && bubble.delivery == Delivery.SENT) actions::retry else null
+    // Tapping the ticks sends the message again: for the missing reply, or for a different one.
+    val retry: (() -> Unit)? = when {
+        selecting || bubble.messageId == null -> null
+        bubble.delivery == Delivery.READ -> ({ actions.resend(bubble) })
+        state.unanswered && bubble.delivery == Delivery.SENT -> actions::retry
+        else -> null
+    }
     val meta = @Composable { BubbleMeta(time, bubble.delivery, pinned, starred, metaColor, onRetry = retry) }
 
     // The 10dp outer margin plus the tail gutter puts the body 17dp from the edge.

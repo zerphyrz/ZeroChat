@@ -104,7 +104,7 @@ internal fun BubbleMeta(
     onRetry: (() -> Unit)? = null,
 ) {
     Row(
-        if (onRetry == null) modifier else modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "Try again", onClick = onRetry),
+        if (onRetry == null) modifier else modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "Send again", onClick = onRetry),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (starred) Icon(Icons.Rounded.Star, "Starred", tint = color, modifier = Modifier.padding(end = 3.dp).size(12.dp))

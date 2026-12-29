@@ -98,4 +98,15 @@ class ZeroLogicTest {
         assertEquals(listOf("hey", "yo", "what's up", "nothing"), left(3))
         assertEquals(bubbles().map { it.text }, left(5))
     }
+
+    @Test
+    fun sendingAgainKeepsMessagesSentTogether() {
+        val list = bubbles(listOf(
+            UIMessage.user("hey"), UIMessage.user("u up?"), UIMessage.assistant("yes"),
+            UIMessage.user("good night"), UIMessage.assistant("night"),
+        ))
+        assertEquals("u up?" to true, list.resendPoint(list[0])?.let { it.first.text to it.second })
+        assertEquals("good night" to false, list.resendPoint(list[3])?.let { it.first.text to it.second })
+        assertEquals(null, list.resendPoint(list[2]))
+    }
 }

@@ -112,6 +112,7 @@ internal interface ZeroChatActions {
     fun clear() = Unit
     fun deleteChat() = Unit
     fun retry() = Unit
+    fun resend(bubble: ChatBubble) = Unit
     fun answer(approval: BubbleApproval, approved: Boolean) = Unit
     fun open(file: BubbleFile) = Unit
     fun send(text: String, replyTo: ChatBubble?, editing: ChatBubble?) = Unit

@@ -100,6 +100,7 @@ fun ZeroChatPage(target: ChatRouteTarget) {
     var making by remember { mutableStateOf<ChatBubble?>(null) }
     var deleting by remember { mutableStateOf<List<ChatBubble>>(emptyList()) }
     var rewinding by remember { mutableStateOf<ChatBubble?>(null) }
+    var resending by remember { mutableStateOf<ChatBubble?>(null) }
     val stayAwake = rememberStayAwake()
 
     fun import(uris: List<Uri>, done: () -> Unit = {}) {
@@ -181,6 +182,10 @@ fun ZeroChatPage(target: ChatRouteTarget) {
             override fun clear() { dialog = ChatDialog.CLEAR }
             override fun deleteChat() { dialog = ChatDialog.DELETE_CHAT }
             override fun retry() = vm.retry()
+            override fun resend(bubble: ChatBubble) {
+                val (_, losesMessages) = vm.state.value.bubbles.resendPoint(bubble) ?: return
+                if (losesMessages) resending = bubble else vm.resend(bubble)
+            }
             override fun answer(approval: BubbleApproval, approved: Boolean) = vm.answer(approval, approved)
             override fun open(file: BubbleFile) { context.openAttachmentUri(file.url.toUri(), file.mime) }
 
@@ -295,6 +300,12 @@ fun ZeroChatPage(target: ChatRouteTarget) {
         ConfirmDialog(
             "Rewind to here?", "Everything after this message is deleted for good.", "Rewind",
             onDismiss = { rewinding = null }, onConfirm = { vm.rewind(bubble) },
+        )
+    }
+    resending?.let { bubble ->
+        ConfirmDialog(
+            "Send this again?", "You get a new reply, and everything after this message is deleted for good.", "Send again",
+            onDismiss = { resending = null }, onConfirm = { vm.resend(bubble) },
         )
     }
     if (deleting.isNotEmpty()) {

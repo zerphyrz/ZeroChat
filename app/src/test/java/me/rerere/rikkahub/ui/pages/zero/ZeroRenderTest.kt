@@ -138,6 +138,20 @@ class ZeroRenderTest {
         org.junit.Assert.assertEquals(2, retried)
     }
 
+    @Test
+    fun answeredTicksSendAgain() {
+        val sent = mutableListOf<String>()
+        val actions = object : ZeroChatActions {
+            override fun resend(bubble: ChatBubble) { sent += bubble.text }
+        }
+        val state = chat().copy(pinnedKey = null, bubbles = listOf(bubble(false, "morning"), bubble(true, "good night")))
+        val screen = @Composable { ZeroChatScreen(state, TextFieldValue(""), {}, emptyList(), actions) }
+        render("chat_resend", touch = { it.press(983f, 2208f, 40) }, content = screen)
+        org.junit.Assert.assertEquals(listOf("good night"), sent)
+        render("chat_resend", touch = { it.press(700f, 2190f, 40) }, content = screen)
+        org.junit.Assert.assertEquals("only the ticks do it once there is a reply", 1, sent.size)
+    }
+
     private fun View.press(x: Float, y: Float, millis: Long) {
         val start = android.os.SystemClock.uptimeMillis()
         fun send(action: Int, at: Long) = android.view.MotionEvent.obtain(start, at, action, x, y, 0).let { dispatchTouchEvent(it); it.recycle() }

@@ -301,6 +301,20 @@ class ZeroChatVM(
         }
     }
 
+    /** Drops the reply to [bubble], and everything after it, and asks for a new one. */
+    fun resend(bubble: ChatBubble) {
+        val shown = state.value.bubbles
+        val (last, _) = shown.resendPoint(bubble) ?: return
+        val removed = shown.dropWhile { it.key != last.key }.drop(1).filter { it.messageId != null }
+        viewModelScope.launch {
+            chatService.stopGeneration(conversationId)
+            chatService.replaceConversationHistory(conversationId) { it.rewoundTo(last, split()) }
+            forgetBubbles(removed)
+            conversation.value.currentMessages.lastOrNull { it.role == MessageRole.USER }
+                ?.let { chatService.regenerateAtMessage(conversationId, it) }
+        }
+    }
+
     fun delete(bubbles: List<ChatBubble>) {
         viewModelScope.launch {
             val split = split()

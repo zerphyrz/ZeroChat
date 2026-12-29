@@ -302,3 +302,15 @@ internal fun Conversation.forgetSummary(): Conversation = copy(
 internal fun ChatBubble.day(): LocalDate = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
 
 internal val WEB_LINK = Regex("""https?://[^\s<>()\[\]"]+""")
+
+/**
+ * Where sending [bubble] again picks up: the last of the own messages sent together with it, since those
+ * were answered together. The second value tells whether own messages after that would be lost.
+ */
+internal fun List<ChatBubble>.resendPoint(bubble: ChatBubble): Pair<ChatBubble, Boolean>? {
+    val start = indexOfFirst { it.key == bubble.key }
+    if (start < 0) return null
+    val together = drop(start).takeWhile { it.mine && it.messageId != null }
+    val last = together.lastOrNull() ?: return null
+    return last to drop(start + together.size).any { it.mine && it.messageId != null }
+}
