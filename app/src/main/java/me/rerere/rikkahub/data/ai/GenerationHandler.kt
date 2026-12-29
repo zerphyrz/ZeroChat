@@ -71,6 +71,10 @@ import me.rerere.rikkahub.data.datastore.SecretKeyManager
 import me.rerere.rikkahub.data.datastore.Settings
 import me.rerere.rikkahub.data.datastore.findModelById
 import me.rerere.rikkahub.data.datastore.findProvider
+import me.rerere.rikkahub.service.zero.replyReadably
+import me.rerere.rikkahub.service.zero.requireReadable
+import me.rerere.rikkahub.service.zero.withReplyCleared
+import me.rerere.rikkahub.service.zero.withoutGarbledReplies
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.data.model.contextCompressionPolicy
 import me.rerere.rikkahub.data.model.AssistantMemory
@@ -1950,6 +1954,7 @@ class GenerationHandler(
                 }
             }
         }
+        internalMessages = internalMessages.withoutGarbledReplies()
         if (stream) {
             aiLoggingManager.addLog(AILogging.Generation(
                 params = params,
@@ -1957,36 +1962,46 @@ class GenerationHandler(
                 providerSetting = provider,
                 stream = true
             ))
-            providerImpl.streamText(
-                providerSetting = provider,
-                messages = internalMessages,
-                params = params
-            ).collect {
-                messages = messages.handleMessageChunk(chunk = it, model = model)
-                it.usage?.let { usage ->
-                    transformedUsage?.let { estimate ->
-                        onContextUsage(
-                            ContextTokenEstimator.reconcileProviderCount(
-                                breakdown = estimate,
-                                promptTokens = usage.promptTokens,
-                                model = model,
-                                confidence = if (provider is ProviderSetting.LiteRtLocal) {
-                                    me.rerere.ai.context.ContextCountConfidence.EXACT
-                                } else {
-                                    me.rerere.ai.context.ContextCountConfidence.PROVIDER_COUNTED
-                                },
+            val messagesBefore = messages
+            replyReadably(
+                params = params,
+                clear = {
+                    messages = messages.withReplyCleared(messagesBefore)
+                    onUpdateMessages(messages)
+                },
+            ) { attempt ->
+                providerImpl.streamText(
+                    providerSetting = provider,
+                    messages = internalMessages,
+                    params = attempt
+                ).collect {
+                    messages = messages.handleMessageChunk(chunk = it, model = model)
+                    messages.requireReadable()
+                    it.usage?.let { usage ->
+                        transformedUsage?.let { estimate ->
+                            onContextUsage(
+                                ContextTokenEstimator.reconcileProviderCount(
+                                    breakdown = estimate,
+                                    promptTokens = usage.promptTokens,
+                                    model = model,
+                                    confidence = if (provider is ProviderSetting.LiteRtLocal) {
+                                        me.rerere.ai.context.ContextCountConfidence.EXACT
+                                    } else {
+                                        me.rerere.ai.context.ContextCountConfidence.PROVIDER_COUNTED
+                                    },
+                                )
                             )
-                        )
-                    }
-                    messages = messages.mapIndexed { index, message ->
-                        if (index == messages.lastIndex) {
-                            message.copy(usage = message.usage.merge(usage))
-                        } else {
-                            message
+                        }
+                        messages = messages.mapIndexed { index, message ->
+                            if (index == messages.lastIndex) {
+                                message.copy(usage = message.usage.merge(usage))
+                            } else {
+                                message
+                            }
                         }
                     }
+                    onUpdateMessages(messages)
                 }
-                onUpdateMessages(messages)
             }
             // Attach all context sources to the last assistant message after streaming completes
             if (hasContextSources) {

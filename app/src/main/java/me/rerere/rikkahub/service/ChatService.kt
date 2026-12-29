@@ -61,6 +61,7 @@ import me.rerere.ai.provider.Model
 import me.rerere.ai.provider.contextCapacityTokens
 import me.rerere.ai.provider.ProviderManager
 import me.rerere.ai.provider.TextGenerationParams
+import me.rerere.ai.provider.ProviderSetting
 import me.rerere.ai.ui.UIMessage
 import me.rerere.ai.ui.UIMessageAnnotation
 import me.rerere.ai.ui.UIMessagePart
@@ -1677,7 +1678,11 @@ class ChatService(
             var conversation = normalizeConversation(getConversationFlow(conversationId).value)
             val conversationContext = settings.resolveConversationContext(conversation)
             val chatModel = conversationContext.chatModel ?: return
-            val assistant = zeroChatStore.decorate(conversationContext.assistant, chatModel.modelId)
+            val assistant = zeroChatStore.decorate(
+                assistant = conversationContext.assistant,
+                modelId = chatModel.modelId,
+                server = (chatModel.findProvider(settings.providers) as? ProviderSetting.OpenAI)?.baseUrl,
+            )
             val (requestSettings, model) = settings.modelForPhotos(chatModel, conversation.currentMessages)
             settings = requestSettings
 

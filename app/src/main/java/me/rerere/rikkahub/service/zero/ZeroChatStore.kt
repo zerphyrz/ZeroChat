@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import me.rerere.common.http.urlHostOrNull
 import me.rerere.rikkahub.data.model.Assistant
 import me.rerere.rikkahub.utils.JsonInstant
 import kotlin.uuid.Uuid
@@ -101,7 +102,7 @@ class ZeroChatStore(context: Context) {
     }
 
     /** Adds the texting style and the user's shared thought to the contact used for a request. */
-    fun decorate(assistant: Assistant, modelId: String = ""): Assistant {
+    fun decorate(assistant: Assistant, modelId: String = "", server: String? = null): Assistant {
         val current = state.value
         val roleplay = current.roleplays(assistant.id)
         val extras = buildList {
@@ -124,8 +125,10 @@ class ZeroChatStore(context: Context) {
         }
         val flat = (roleplay || current.textLikeAPerson) && modelId.contains("deepseek", ignoreCase = true) &&
             (assistant.temperature == null || assistant.temperature == 1f)
+        val official = server?.urlHostOrNull() == "api.deepseek.com"
         return assistant.copy(
-            temperature = if (flat) LIVELY_TEMPERATURE else assistant.temperature,
+            temperature = if (!flat) assistant.temperature else if (official) LIVELY_TEMPERATURE else SAFE_TEMPERATURE,
+            topP = assistant.topP ?: SAFE_TOP_P.takeIf { flat && !official },
             systemPrompt = (listOf(assistant.systemPrompt) + extras).filter { it.isNotBlank() }.joinToString("\n\n"),
             enableGenerativeUi = false, // the messenger has no surface to draw generated widgets on
         )

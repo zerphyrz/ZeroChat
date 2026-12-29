@@ -27,6 +27,18 @@ class ZeroChatStoreTest {
     }
 
     @Test
+    fun onlyDeepSeekItselfGetsTheHighTemperature() {
+        val store = ZeroChatStore(RuntimeEnvironment.getApplication())
+        fun sent(server: String?, own: Float? = 1f, model: String = "deepseek-chat") =
+            store.decorate(Assistant(temperature = own), model, server).let { it.temperature to it.topP }
+        assertEquals(1.3f to null, sent("https://api.deepseek.com/v1"))
+        assertEquals(0.9f to 0.9f, sent("https://example.com/api/v1"))
+        assertEquals(0.9f to 0.9f, sent(null))
+        assertEquals(0.4f to null, sent("https://example.com/api/v1", own = 0.4f))
+        assertEquals(1f to null, sent("https://example.com/api/v1", model = "gpt"))
+    }
+
+    @Test
     fun roleplayReplacesTextingForThatContactOnly() {
         val store = ZeroChatStore(RuntimeEnvironment.getApplication())
         val lilith = Assistant(systemPrompt = "You are Lilith.")

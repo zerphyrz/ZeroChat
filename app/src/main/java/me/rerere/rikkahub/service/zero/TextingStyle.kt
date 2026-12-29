@@ -41,8 +41,12 @@ internal val TEXTING_STYLE_PROMPT = """
     </texting_style>
 """.trimIndent()
 
-/** DeepSeek runs a little flat at the default; this is what it suggests for conversation. */
+/** DeepSeek's own API runs a little flat at the default; this is what it suggests for conversation. */
 const val LIVELY_TEMPERATURE = 1.3f
+
+/** Other servers can take the number literally, and then 1.3 ends in random words. */
+const val SAFE_TEMPERATURE = 0.9f
+const val SAFE_TOP_P = 0.9f
 
 private val REACTION = Regex("""(?m)^[ \t]*\[react:\s*([^\]\n]{1,16}?)\s*][ \t]*""", RegexOption.IGNORE_CASE)
 
